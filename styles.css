@@ -176,12 +176,6 @@
   background: var(--night-2);
 }
 
-.request-map figcaption {
-  margin-top: 6px;
-  color: var(--on-night-muted);
-  font-size: 12px;
-}
-
 .map-blocks rect {
   fill: var(--night-3);
 }
