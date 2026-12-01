@@ -310,6 +310,19 @@
   margin-top: 16px;
 }
 
+/* ---- Feedbackknop in de kop: opvallend, maar niet zo fel als de hulpknop ---- */
+
+.feedback-link {
+  border: 1.5px solid var(--lime);
+  color: var(--lime);
+  font-weight: 700;
+}
+
+.feedback-link:hover {
+  background: var(--lime);
+  color: #1d1838;
+}
+
 /* ---- Geluidsknop in de kop ---- */
 
 .sound-toggle .sound-off {
