@@ -304,7 +304,9 @@
 
 .page-nav {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 4px 8px;
   margin-top: 16px;
 }
 

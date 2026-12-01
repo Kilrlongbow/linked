@@ -1,0 +1,236 @@
+/* Feedbackpagina: lichte kaart op het Linked-thema, volgt de donkere modus. */
+
+.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+.feedback-card h1 {
+  margin: 0;
+}
+
+.feedback-intro {
+  margin: 10px 0 24px;
+}
+
+.feedback-form {
+  display: grid;
+  gap: 24px;
+}
+
+.feedback-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.feedback-form legend,
+.comment-field > label {
+  display: block;
+  margin-bottom: 10px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.field-note {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Beoordeling: vijf grote, gelabelde keuzes. */
+.rating-options {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rating-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 76px;
+  padding: 8px 4px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.rating-option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.rating-number {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.rating-label {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.rating-option:hover {
+  border-color: var(--violet);
+  background: var(--surface-2);
+}
+
+.rating-option:has(input:checked) {
+  border-color: var(--night);
+  background: var(--night);
+  color: var(--on-night);
+}
+
+.rating-option:has(input:focus-visible) {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.rating-group[aria-invalid="true"] .rating-option {
+  border-color: var(--danger);
+}
+
+.field-error {
+  margin: 10px 0 0;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* Categorieën */
+.category-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.category-option input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--violet);
+}
+
+/* Opmerking */
+.privacy-note {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--violet);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.comment-field textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.comment-count {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+/* Acties en statussen */
+.submit-button {
+  min-height: 56px;
+  font-size: 18px;
+}
+
+.leave-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: center;
+  min-height: 44px;
+  margin-top: -12px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.status-banner {
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.status-banner strong {
+  display: block;
+}
+
+.status-banner p {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+
+.failure-banner {
+  background: var(--danger-soft);
+  color: var(--ink);
+}
+
+.failure-banner strong {
+  color: var(--danger);
+}
+
+.confirmation-banner {
+  background: var(--success-soft);
+  color: var(--ink);
+}
+
+.confirmation-banner strong:focus {
+  outline: none;
+}
+
+.emergency-note {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.emergency-note a {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+@media (max-width: 400px) {
+  .rating-options {
+    gap: 6px;
+  }
+
+  .rating-label {
+    font-size: 11px;
+  }
+}
+
+@media (forced-colors: active) {
+  .rating-option:has(input:checked) {
+    border: 3px solid Highlight;
+  }
+}
