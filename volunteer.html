@@ -2,43 +2,81 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#183e37" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#1d1838" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#221c44" media="(prefers-color-scheme: dark)" />
     <title>Linked | Volunteer inbox</title>
     <link
       rel="stylesheet"
       href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     />
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="volunteer.css" />
+    <link rel="stylesheet" href="wristbands.css" />
     <script
       src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       defer
     ></script>
     <script src="request-store.js" defer></script>
-    <script src="tap-request-store.js" defer></script>
+    <script src="wristband-api.js" defer></script>
+    <script src="geo.js" defer></script>
     <script src="request-map.js" defer></script>
-    <script src="approximate-map.js" defer></script>
     <script src="volunteer.js" defer></script>
   </head>
   <body>
-    <a class="skip-link" href="#request-overview">Skip to requests</a>
     <header>
       <span class="brand" aria-label="Linked">
         <b aria-hidden="true">↗</b>
         linked<span>.</span>
       </span>
-      <nav class="header-links" aria-label="Volunteer navigation">
+      <nav class="header-links" aria-label="Pages">
         <a class="back-link" href="volunteer.html" aria-current="page">Requests</a>
         <a class="back-link" href="wristbands.html">Wristbands</a>
+        <a class="back-link" href="index.html">Help page</a>
+        <span id="signed-in-as" class="signed-in" hidden></span>
+        <button id="sign-out" class="back-link" type="button" hidden>
+          Sign out
+        </button>
       </nav>
     </header>
 
     <main>
       <section class="intro" aria-labelledby="page-title">
         <span class="eyebrow">VOLUNTEER INBOX</span>
-        <h1 id="page-title">Requests overview</h1>
-        <p>Select a numbered request or map marker to view its details.</p>
+        <h1 id="page-title">A little help, <em>closer.</em></h1>
+        <p>Accept a request when you’re ready to go.</p>
       </section>
+
+      <p id="page-message" class="page-message" role="alert" hidden></p>
+
+      <!-- Inloggen: alleen vrijwilligers en beheerders zien aanvragen. -->
+      <section id="signin-card" class="inbox-card" aria-labelledby="signin-title" hidden>
+        <div class="card-top">
+          <span class="eyebrow">VOLUNTEERS ONLY</span>
+        </div>
+        <h2 id="signin-title">Sign in</h2>
+        <form id="signin-form" class="stacked-form">
+          <label for="signin-username">Username</label>
+          <input id="signin-username" name="username" autocomplete="username" required />
+          <label for="signin-password">Password</label>
+          <input
+            id="signin-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+          <p id="signin-error" class="field-error" role="alert" hidden></p>
+          <button id="signin-submit" class="primary" type="submit">
+            Sign in <span aria-hidden="true">↗</span>
+          </button>
+        </form>
+      </section>
+
+      <div id="volunteer-area" hidden>
 
       <section
         id="availability-card"
@@ -100,32 +138,28 @@
       </section>
 
       <section
-        id="request-overview" class="inbox-card nearby-card"
+        class="inbox-card nearby-card"
         aria-labelledby="nearby-title"
       >
         <div class="card-top">
-          <span class="eyebrow">ALL INCOMING REQUESTS</span>
+          <span class="eyebrow">HELP REQUESTS</span>
+          <span class="inbox-badge live-badge">LIVE</span>
         </div>
-        <h2 id="nearby-title">Requests &amp; locations</h2>
+        <h2 id="nearby-title">Requests near you</h2>
         <p
-          hidden id="nearby-status"
+          id="nearby-status"
           class="inbox-status"
           tabindex="-1"
           role="status"
           aria-live="polite"
         >
-          No wristband requests yet.
+          Loading requests…
         </p>
-        <p id="overview-status" class="inbox-status" role="status" aria-live="polite"></p>
-        <p class="overview-hint">Numbers match the list and map. Requests without a shared location stay in the list.</p>
-        <div class="overview-grid">
-        <div><h3>Request list</h3><ol id="overview-list" class="tap-request-list" aria-label="All incoming requests"></ol><p id="overview-empty" hidden>No requests yet. Incoming requests will appear here.</p></div>
-        <div><h3>Request locations</h3>
         <div
           id="requests-map"
           class="requests-map"
-          role="region"
-          aria-label="Request locations. Select a numbered marker to view details."
+          role="img"
+          aria-label="Map of nearby help requests. The list below shows the same requests."
         ></div>
         <ul class="map-legend" aria-hidden="true">
           <li><span class="legend-dot legend-you"></span>You</li>
@@ -133,109 +167,31 @@
           <li><span class="legend-dot legend-pending"></span>Waiting</li>
           <li><span class="legend-dot legend-accepted"></span>Accepted</li>
         </ul>
-        </div></div>
-        <details class="demo-tools"><summary>Wristband reader status</summary>
-        <ol hidden
+        <ol
           id="tap-request-list"
           class="tap-request-list"
-          aria-label="Wristband requests, closest first"
+          aria-label="Help requests, closest first"
         ></ol>
         <p
           id="reader-status"
           class="reader-status"
+          hidden
         >
           Wristband reader: checking…
         </p>
         <button
           id="clear-tap-requests"
-          class="secondary"
+          class="secondary btn-danger-outline"
           type="button"
         >
-          Clear wristband requests
+          Clear all requests
         </button>
-        </details>
-      </section>
-
-      <details id="web-request-section" class="inbox-card"><summary>Web request status &amp; acceptance confirmation</summary>
-        <div class="card-top">
-          <span class="eyebrow">HELP REQUESTS</span>
-        </div>
-        <h2 id="inbox-title">Web request details</h2>
-        <p id="inbox-status" class="inbox-status" role="status" aria-live="polite">
-          No pending requests right now.
+        <p class="demo-note">
+          Demo positions near Fontys · live for every volunteer.
         </p>
+      </section>
+      </div>
 
-        <article id="pending-request" class="request-card" hidden>
-          <div class="request-card-top">
-            <span class="request-indicator" aria-hidden="true"></span>
-            <span class="request-state">Pending request</span>
-          </div>
-          <h3>Help requested</h3>
-          <p id="request-received" class="request-received"></p>
-          <button
-            id="open-request"
-            class="secondary"
-            type="button"
-            aria-expanded="false"
-            aria-controls="request-details"
-          >
-            Open request
-          </button>
-          <div id="request-details" class="request-details" hidden>
-            <h4>Request details</h4>
-            <p>
-              The requester has asked for help. Any shared approximate
-              location is shown after you accept this request.
-            </p>
-            <button id="accept-request" class="primary" type="button">
-              Accept request
-              <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-        </article>
-
-        <article id="accepted-request" class="request-card accepted-card" hidden>
-          <div class="request-card-top">
-            <span class="accepted-indicator" aria-hidden="true">✓</span>
-            <span class="request-state">Accepted</span>
-          </div>
-          <h3>You accepted this request</h3>
-          <p>
-            The requester has been notified that a volunteer is on the way.
-          </p>
-          <div id="accepted-location" class="accepted-location" hidden>
-            <div
-              id="accepted-location-map"
-              class="location-map"
-              role="img"
-              aria-label="Map showing the requester’s approximate area"
-            ></div>
-            <p class="location-label">
-              <span id="accepted-location-label"></span>
-            </p>
-          </div>
-          <p id="accepted-no-location" class="accepted-location" hidden>
-            No location shared.
-          </p>
-        </article>
-
-        <div
-          id="unavailable-state"
-          class="empty-state unavailable-state"
-          hidden
-        >
-          <span class="empty-mark" aria-hidden="true">⏸</span>
-          <p>
-            You are unavailable, so new requests are not shown. Switch to
-            Available to see them.
-          </p>
-        </div>
-
-        <div id="empty-state" class="empty-state">
-          <span class="empty-mark" aria-hidden="true">↗</span>
-          <p>When a request comes in, it will appear here.</p>
-        </div>
-      </details>
     </main>
   </body>
 </html>

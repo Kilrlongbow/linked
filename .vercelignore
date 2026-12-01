@@ -1,0 +1,11 @@
+# De backend gaat mee als functie (api/index.py); firmware en tests niet.
+nfc/
+server/.venv/
+server/instance/
+server/test_server.py
+*.test.cjs
+*.md
+.vscode/
+.prettierrc.json
+public/
+test-*.cjs

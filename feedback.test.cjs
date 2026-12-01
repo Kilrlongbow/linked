@@ -185,11 +185,14 @@ async function run() {
   // 3. Geldige verzending bevat geen account, verzoek of locatie.
   {
     const app = setup();
-    const request = app.requestStore.createRequest();
-    app.requestStore.setApproximateLocation(request.id, {
-      latitude: 51.4416,
-      longitude: 5.4697,
-    });
+    // Een opgeslagen hulpverzoek met locatie op dit apparaat.
+    const request = {
+      id: "req-123",
+      status: "pending",
+      location: { latitude: 51.4416, longitude: 5.4697 },
+    };
+    const requestJson = JSON.stringify(request);
+    app.storage.setItem(app.requestStore.storageKey, requestJson);
     app.ratings[4].checked = true;
     app.categories[1].checked = true;
     app.categories[2].checked = true;
@@ -215,7 +218,7 @@ async function run() {
     assert.ok(!raw.includes("51.44"), "Geen locatie in feedback");
     assert.ok(!raw.includes("5.47"), "Geen locatie in feedback");
     // Het hulpverzoek zelf blijft onaangeroerd.
-    assert.equal(app.requestStore.getRequest().status, "pending");
+    assert.equal(app.storage.getItem(app.requestStore.storageKey), requestJson);
 
     // Bevestiging; formulier weg, dus niet opnieuw te verzenden.
     assert.equal(app.get("#feedback-confirmation").hidden, false);

@@ -1,18 +1,16 @@
+/* Feedbackpagina: lichte kaart op het Linked-thema, volgt de donkere modus. */
+
 .brand {
-  color: var(--green);
+  color: inherit;
   text-decoration: none;
 }
 
-.leave-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-size: 15px;
-  font-weight: 600;
+.feedback-card h1 {
+  margin: 0;
 }
 
 .feedback-intro {
-  margin: 12px 0 24px;
+  margin: 10px 0 24px;
 }
 
 .feedback-form {
@@ -57,11 +55,14 @@
   justify-content: center;
   min-height: 76px;
   padding: 8px 4px;
-  border: 1px solid #9cae91;
-  border-radius: 10px;
-  background: white;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
   text-align: center;
   cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
 .rating-option input {
@@ -73,6 +74,7 @@
 }
 
 .rating-number {
+  font-family: var(--font-display);
   font-size: 22px;
   font-weight: 800;
   line-height: 1.1;
@@ -84,27 +86,28 @@
 }
 
 .rating-option:hover {
-  background: #edf2e5;
+  border-color: var(--violet);
+  background: var(--surface-2);
 }
 
 .rating-option:has(input:checked) {
-  border: 2px solid var(--green);
-  background: var(--green);
-  color: white;
+  border-color: var(--night);
+  background: var(--night);
+  color: var(--on-night);
 }
 
 .rating-option:has(input:focus-visible) {
-  outline: 3px solid var(--green);
+  outline: 3px solid var(--ring);
   outline-offset: 3px;
 }
 
 .rating-group[aria-invalid="true"] .rating-option {
-  border-color: #a3341f;
+  border-color: var(--danger);
 }
 
 .field-error {
   margin: 10px 0 0;
-  color: #a3341f;
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -121,17 +124,17 @@
   width: 20px;
   height: 20px;
   margin: 0;
-  accent-color: var(--green);
+  accent-color: var(--violet);
 }
 
 /* Opmerking */
 .privacy-note {
   margin: 0 0 10px;
   padding: 10px 12px;
-  border-left: 4px solid #54752a;
-  border-radius: 4px;
-  background: #edf2e5;
-  color: var(--green);
+  border-left: 4px solid var(--violet);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--ink);
   font-size: 14px;
 }
 
@@ -139,78 +142,81 @@
   display: block;
   width: 100%;
   padding: 12px;
-  border: 1px solid #9cae91;
-  border-radius: 10px;
-  color: var(--green);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
   font: inherit;
   resize: vertical;
 }
 
-.comment-field textarea:focus-visible {
-  outline: 3px solid var(--green);
-  outline-offset: 2px;
-}
-
 .comment-count {
   margin: 6px 0 0;
+  color: var(--muted);
   font-size: 13px;
   text-align: right;
 }
 
 /* Acties en statussen */
 .submit-button {
-  width: 100%;
   min-height: 56px;
-  padding: 14px;
-  border: 2px solid var(--green);
-  border-radius: 14px;
-  background: var(--green);
-  color: white;
   font-size: 18px;
-  font-weight: 700;
-}
-
-.submit-button:hover {
-  background: #29584c;
-}
-
-.submit-button:disabled {
-  opacity: 0.7;
 }
 
 .leave-link {
+  display: inline-flex;
+  align-items: center;
   justify-self: center;
+  min-height: 44px;
   margin-top: -12px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.status-banner {
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.status-banner strong {
+  display: block;
+}
+
+.status-banner p {
+  margin: 2px 0 0;
+  font-size: 14px;
 }
 
 .failure-banner {
-  margin-top: 0;
-  background: #fbeae6;
+  background: var(--danger-soft);
+  color: var(--ink);
 }
 
-.failure-banner .secondary,
-.confirmation-banner .back-button {
-  margin-top: 12px;
+.failure-banner strong {
+  color: var(--danger);
 }
 
 .confirmation-banner {
-  margin-top: 0;
+  background: var(--success-soft);
+  color: var(--ink);
 }
 
 .confirmation-banner strong:focus {
   outline: none;
 }
 
-.back-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-decoration: none;
+.emergency-note {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
 }
 
-.settings-content label input {
-  margin: 0;
-  accent-color: var(--green);
+.emergency-note a {
+  color: var(--danger);
+  font-weight: 700;
 }
 
 @media (max-width: 400px) {

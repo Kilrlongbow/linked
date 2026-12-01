@@ -1,148 +1,59 @@
+// Hulppagina van de aanvrager. De aanvraag gaat naar de server, zodat
+// vrijwilligers hem op elk apparaat zien; deze pagina volgt de status.
 const requestButton = document.querySelector("#request-button");
 const requestButtonLabel = document.querySelector("#request-button-label");
 const cancelButton = document.querySelector("#cancel-button");
-const requestStatusPanel = document.querySelector("#request-status");
+const statusBanner = document.querySelector("#request-status");
 const statusTitle = document.querySelector("#status-title");
 const statusDescription = document.querySelector("#status-description");
-const shareLocation = document.querySelector("#share-location");
-const locationChoiceState = document.querySelector("#location-choice-state");
-const locationFeedback = document.querySelector("#location-feedback");
-const locationWithoutButton = document.querySelector("#location-without-button");
-const requestLocationPreview = document.querySelector(
-  "#request-location-preview",
-);
-const requestLocationMap = document.querySelector("#request-location-map");
-const requestLocationLabel = document.querySelector("#request-location-label");
+const requestMap = document.querySelector("#request-map");
 const soundToggle = document.querySelector("#sound-toggle");
 const soundToggleLabel = document.querySelector("#sound-toggle-label");
-const languageSelect = document.querySelector("#language-select");
 const requestStore = globalThis.LinkedRequestStore;
 const i18n = globalThis.LinkedI18n;
-const t = i18n.t;
+const languageSelect = i18n && document.querySelector("#language-select");
+const api = globalThis.LinkedWristbandApi.createApi();
+
+// Hoe vaak de pagina vraagt of een vrijwilliger heeft geaccepteerd.
+const statusPollInterval = 3000;
 
 let activeRequest = requestStore.getRequest();
 let requestStatus = getStatusFromRequest(activeRequest);
-let receiptTimer = null;
+let pollTimer = null;
+let busy = false;
+// Verhoogd bij elke nieuwe aanvraag of annulering: oude antwoorden negeren.
+let generation = 0;
 
-let requestNumber = 0;
-let locationAttempt = 0;
-let locationPending = false;
-const receiptDelay = 1500;
-
-// Returns a translation key, so the text can follow the selected language.
-function getLocationFeedback(request) {
-  if (request && request.approximateLocation) {
-    return request.status === "accepted"
-      ? "location.feedback.shared"
-      : "location.feedback.ready";
-  }
-  return request && request.status === "accepted"
-    ? "location.feedback.noneShared"
-    : "location.feedback.off";
-}
-
-let locationFeedbackKey = getLocationFeedback(activeRequest);
-
-function setLocationFeedback(key) {
-  locationFeedbackKey = key;
-  locationFeedback.textContent = t(key);
-}
-
-// Place names come from the map service; only the "Near" prefix is translated.
-function getLocationLabelText(location) {
-  const label = location && location.label;
-  if (!label) {
-    return t("location.labelDefault");
-  }
-  const match = /^Near (.+)$/.exec(label);
-  return match ? t("location.near", { place: match[1] }) : label;
-}
-
-function getApproximateLabel(properties) {
-  const street = properties.street;
-  const area =
-    properties.neighbourhood ||
-    properties.suburb ||
-    properties.district ||
-    properties.quarter;
-  const city =
-    properties.city ||
-    properties.town ||
-    properties.village ||
-    properties.municipality;
-
-  if (street) {
-    const parts = [street, area, city].filter(
-      (part, index, list) => part && list.indexOf(part) === index,
-    );
-    return `Near ${parts.join(", ")}`;
-  }
-  if (area && city && area !== city) {
-    return `Near ${area}, ${city}`;
-  }
-  if (city) {
-    return `Near ${city}`;
-  }
-  if (area) {
-    return `Near ${area}`;
-  }
-  return "Approximate location available";
-}
-
-function renderLocationPreview(location) {
-  const hasLocation = Boolean(location);
-  requestLocationPreview.hidden = !hasLocation;
-  requestStoreMap(location);
-  requestLocationLabel.textContent = getLocationLabelText(location);
-}
-
-function requestStoreMap(location) {
-  globalThis.LinkedApproximateMap.update(requestLocationMap, location);
-}
-
-async function resolveApproximateLocationLabel(requestId, attempt, location) {
-  if (typeof globalThis.fetch !== "function") {
-    return;
-  }
-
-  const query = new URLSearchParams({
-    lon: String(location.longitude),
-    lat: String(location.latitude),
-  });
-
-  try {
-    const response = await globalThis.fetch(
-      `https://photon.komoot.io/reverse?${query.toString()}`,
-      { referrerPolicy: "no-referrer" },
-    );
-    if (!response.ok) {
-      return;
-    }
-
-    const result = await response.json();
-    const properties = result.features?.[0]?.properties;
-    if (!properties || !isCurrentLocationAttempt(requestId, attempt)) {
-      return;
-    }
-
-    const label = getApproximateLabel(properties);
-    if (label === "Approximate location available") {
-      return;
-    }
-
-    const request = requestStore.setApproximateLocationLabel(requestId, label);
-    if (!request) {
-      return;
-    }
-
-    renderLocationPreview(request.approximateLocation);
-  } catch {
-    // Keep the map and generic label when the optional lookup is unavailable.
-  }
-}
-
-setLocationFeedback(locationFeedbackKey);
-renderLocationPreview(activeRequest && activeRequest.approximateLocation);
+const statusMessages = {
+  idle: {
+    title: "No active request",
+    description: "Tap the button when you need someone.",
+  },
+  sending: {
+    title: "Sending your request…",
+    description: "One moment.",
+  },
+  received: {
+    title: "Request sent",
+    description: "Volunteers nearby can see it. We’ll show you when one is coming.",
+  },
+  accepted: {
+    title: "A volunteer is on the way",
+    description: "Someone accepted your request and is coming to you.",
+  },
+  cancelled: {
+    title: "Request cancelled",
+    description: "You can ask again anytime.",
+  },
+  failed: {
+    title: "Your request could not be sent",
+    description: "Check your connection and try again. Emergency? Call 112.",
+  },
+  cancelFailed: {
+    title: "Could not cancel yet",
+    description: "Your request is still open. Check your connection and try again.",
+  },
+};
 
 const sounds = {
   press: [[660, 0]],
@@ -198,9 +109,10 @@ function toggleSound() {
 
 function isRequestActive() {
   return (
-    requestStatus === "sent" ||
+    requestStatus === "sending" ||
     requestStatus === "received" ||
-    requestStatus === "accepted"
+    requestStatus === "accepted" ||
+    requestStatus === "cancelFailed"
   );
 }
 
@@ -214,245 +126,190 @@ function getStatusFromRequest(request) {
   return "received";
 }
 
-function startRequest() {
-  playSound("press");
+function stopPolling() {
+  clearTimeout(pollTimer);
+  pollTimer = null;
+}
 
-  if (isRequestActive()) {
+// Alleen een wachtende aanvraag hoeft gevolgd te worden.
+function schedulePoll() {
+  stopPolling();
+  if (activeRequest?.status === "pending") {
+    pollTimer = setTimeout(pollStatus, statusPollInterval);
+  }
+}
+
+function applyServerRequest(serverRequest) {
+  const wasAccepted = activeRequest?.status === "accepted";
+  activeRequest = requestStore.saveRequest(serverRequest, activeRequest.secret);
+  requestStatus = getStatusFromRequest(activeRequest);
+  if (!wasAccepted && requestStatus === "accepted") {
+    playSound("received");
+    // Alleen bij de overgang naar geaccepteerd, niet na herladen.
+    globalThis.LinkedConfetti?.fire(statusTitle);
+  }
+}
+
+async function pollStatus() {
+  pollTimer = null;
+  if (!activeRequest) {
     return;
   }
 
-  requestNumber += 1;
-  locationAttempt += 1;
-  const currentRequest = requestNumber;
-  activeRequest = requestStore.createRequest();
-  requestStatus = "sent";
-  locationPending = shareLocation.checked;
-  renderLocationPreview(activeRequest.approximateLocation);
-  setLocationFeedback(
-    shareLocation.checked
-      ? "location.feedback.waiting"
-      : "location.feedback.sentWithout",
-  );
+  const current = generation;
+  const result = await api.helpRequestStatus(activeRequest.id, activeRequest.secret);
+  if (current !== generation || !activeRequest) {
+    return;
+  }
+
+  if (result.ok) {
+    applyServerRequest(result.request);
+    render();
+  } else if (result.httpStatus === 404) {
+    // Niet meer op de server (bijvoorbeeld opgeruimd na een demo).
+    requestStore.clearRequest();
+    activeRequest = null;
+    requestStatus = "idle";
+    render();
+    return;
+  }
+  // Bij een netwerkfout gewoon later opnieuw proberen.
+  schedulePoll();
+}
+
+async function startRequest() {
+  playSound("press");
+
+  if (isRequestActive() || busy) {
+    return;
+  }
+
+  busy = true;
+  generation += 1;
+  const current = generation;
+  stopPolling();
+  requestStatus = "sending";
+  render();
+  cancelButton.focus();
+
+  const token = globalThis.LinkedWristbandTap?.token ?? null;
+  const result = await api.createHelpRequest({ token });
+  busy = false;
+  if (current !== generation) {
+    return;
+  }
+
+  if (!result.ok) {
+    requestStatus = "failed";
+    render();
+    requestButton.focus();
+    return;
+  }
+
+  activeRequest = requestStore.saveRequest(result.request, result.secret);
+  requestStatus = getStatusFromRequest(activeRequest);
   playSound("sent");
   render();
-
-  if (shareLocation.checked) {
-    requestLocation(activeRequest.id, locationAttempt);
-  }
-
-  receiptTimer = setTimeout(() => {
-    if (
-      currentRequest !== requestNumber ||
-      requestStatus !== "sent"
-    ) {
-      return;
-    }
-
-    receiptTimer = null;
-    requestStatus = "received";
-    playSound("received");
-    render();
-  }, receiptDelay);
-
-  cancelButton.focus();
+  schedulePoll();
 }
 
-function requestLocation(requestId, attempt) {
-  const geolocation = globalThis.navigator && globalThis.navigator.geolocation;
-  if (!geolocation) {
-    locationPending = false;
-    shareLocation.checked = false;
-    setLocationFeedback("location.feedback.unsupported");
-    render();
-    return;
-  }
-
-  geolocation.getCurrentPosition(
-    (position) => {
-      if (!isCurrentLocationAttempt(requestId, attempt)) {
-        return;
-      }
-
-      locationPending = false;
-      const request = requestStore.setApproximateLocation(requestId, {
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        accuracy: position.coords.accuracy,
-      });
-      if (!request) {
-        shareLocation.checked = false;
-        setLocationFeedback("location.feedback.saveFailed");
-        render();
-        return;
-      }
-
-      setLocationFeedback(getLocationFeedback(request));
-      renderLocationPreview(request.approximateLocation);
-      render();
-      resolveApproximateLocationLabel(requestId, attempt, request.approximateLocation);
-    },
-    (error) => {
-      if (!isCurrentLocationAttempt(requestId, attempt)) {
-        return;
-      }
-
-      locationPending = false;
-      shareLocation.checked = false;
-      if (error.code === 1) {
-        setLocationFeedback("location.feedback.denied");
-      } else if (error.code === 3) {
-        setLocationFeedback("location.feedback.timeout");
-      } else {
-        setLocationFeedback("location.feedback.notFound");
-      }
-      render();
-    },
-    {
-      enableHighAccuracy: false,
-      maximumAge: 60000,
-      timeout: 10000,
-    },
-  );
-}
-
-function continueWithoutLocation() {
-  if (!locationPending || !isRequestActive()) {
-    return;
-  }
-
-  locationAttempt += 1;
-  locationPending = false;
-  shareLocation.checked = false;
-  setLocationFeedback("location.feedback.stopped");
-  render();
-}
-
-function isCurrentLocationAttempt(requestId, attempt) {
-  return (
-    attempt === locationAttempt &&
-    activeRequest &&
-    activeRequest.id === requestId &&
-    isRequestActive()
-  );
-}
-
-function cancelRequest() {
+async function cancelRequest() {
   playSound("press");
 
-  if (!isRequestActive()) {
+  if (!isRequestActive() || !activeRequest || busy) {
     return;
   }
 
-  clearTimeout(receiptTimer);
-  receiptTimer = null;
-  requestNumber += 1;
-  locationAttempt += 1;
-  locationPending = false;
-  shareLocation.checked = false;
-  setLocationFeedback("location.feedback.cancelled");
-  const cancelledRequest = requestStore.cancelRequest(activeRequest.id);
-  if (!cancelledRequest) {
-    activeRequest = requestStore.getRequest();
-    requestStatus = getStatusFromRequest(activeRequest);
-    setLocationFeedback(getLocationFeedback(activeRequest));
-    renderLocationPreview(
-      activeRequest && activeRequest.approximateLocation,
-    );
+  busy = true;
+  generation += 1;
+  const current = generation;
+  stopPolling();
+  cancelButton.disabled = true;
+
+  const result = await api.cancelHelpRequest(activeRequest.id, activeRequest.secret);
+  busy = false;
+  if (current !== generation) {
+    return;
+  }
+
+  if (result.ok) {
+    applyServerRequest(result.request);
+    playSound("cancelled");
     render();
+    requestButton.focus();
     return;
   }
-  activeRequest = cancelledRequest;
-  requestStatus = getStatusFromRequest(activeRequest);
-  renderLocationPreview(activeRequest.approximateLocation);
-  playSound("cancelled");
-  render();
 
-  requestButton.focus();
+  if (result.httpStatus === 404) {
+    requestStore.clearRequest();
+    activeRequest = null;
+    requestStatus = "cancelled";
+  } else {
+    requestStatus = "cancelFailed";
+    schedulePoll();
+  }
+  render();
 }
 
 function render() {
   const active = isRequestActive();
+  const message = statusMessages[requestStatus];
 
-  requestStatusPanel.hidden = requestStatus === "idle";
-  statusTitle.textContent = t(`status.${requestStatus}.title`);
-  statusDescription.textContent = t(`status.${requestStatus}.description`);
+  statusBanner.dataset.status = requestStatus;
+  statusTitle.textContent = i18n?.t("status." + requestStatus + ".title") ?? message.title;
+  statusDescription.textContent = i18n?.t("status." + requestStatus + ".description") ?? message.description;
   requestButton.hidden = active;
-  requestButton.disabled = active;
+  requestButton.disabled = active || busy;
   cancelButton.hidden = !active;
-  cancelButton.disabled = !active;
-  shareLocation.disabled = active;
-  locationWithoutButton.hidden = !locationPending;
-  locationChoiceState.textContent = t(
-    shareLocation.checked ? "location.state.on" : "location.state.off",
-  );
-  requestButtonLabel.textContent = t(
-    requestStatus === "cancelled" ? "request.again" : "request.button",
-  );
+  cancelButton.disabled = !active || busy || requestStatus === "sending";
+  requestButtonLabel.textContent =
+    requestStatus === "cancelled" || requestStatus === "failed"
+      ? requestStatus === "failed"
+        ? (i18n?.t("request.retry") ?? "Try again")
+        : (i18n?.t("request.again") ?? "Ask for help again")
+      : (i18n?.t("request.button") ?? "Ask for help");
 
+  requestMap.dataset.status =
+    requestStatus === "accepted" || requestStatus === "cancelFailed"
+      ? "received"
+      : requestStatus === "sending"
+        ? "sent"
+        : requestStatus === "failed"
+          ? "idle"
+          : requestStatus;
   soundToggle.setAttribute("aria-pressed", String(soundEnabled));
-  soundToggleLabel.textContent = t(soundEnabled ? "sound.on" : "sound.off");
+  soundToggleLabel.textContent = soundEnabled
+    ? (i18n?.t("sound.on") ?? "Sound on")
+    : (i18n?.t("sound.off") ?? "Sound off");
 }
 
+// Een ander tabblad op dit apparaat heeft de aanvraag gewijzigd.
 globalThis.addEventListener("storage", (event) => {
-  if (event.key === i18n.storageKey) {
-    i18n.reload();
-    return;
-  }
+  if (i18n && event.key === i18n.storageKey) i18n.reload();
   if (event.key !== requestStore.storageKey) {
     return;
   }
 
-  clearTimeout(receiptTimer);
-  receiptTimer = null;
-  requestNumber += 1;
-  const previousRequestId = activeRequest && activeRequest.id;
+  generation += 1;
   activeRequest = requestStore.getRequest();
   requestStatus = getStatusFromRequest(activeRequest);
-  setLocationFeedback(getLocationFeedback(activeRequest));
-  renderLocationPreview(
-    activeRequest && activeRequest.approximateLocation,
-  );
-  if (
-    !activeRequest ||
-    activeRequest.id !== previousRequestId ||
-    requestStatus === "cancelled"
-  ) {
-    locationAttempt += 1;
-    locationPending = false;
-    shareLocation.checked = false;
-  }
   render();
+  schedulePoll();
 });
 
 requestButton.addEventListener("click", startRequest);
 cancelButton.addEventListener("click", cancelRequest);
-locationWithoutButton.addEventListener("click", continueWithoutLocation);
-shareLocation.addEventListener("change", () => {
-  setLocationFeedback(
-    shareLocation.checked
-      ? "location.feedback.willAsk"
-      : "location.feedback.off",
-  );
-  render();
-});
 soundToggle.addEventListener("click", toggleSound);
-
-// Language switching only redraws text. It never touches the request, the
-// timers, the location choice or the checkbox, so nothing is submitted,
-// cancelled or duplicated.
-function refreshLanguageText() {
+if (languageSelect) {
   languageSelect.value = i18n.getLanguage();
-  locationFeedback.textContent = t(locationFeedbackKey);
-  const storedRequest = requestStore.getRequest();
-  requestLocationLabel.textContent = getLocationLabelText(
-    storedRequest && storedRequest.approximateLocation,
-  );
-  render();
+  languageSelect.addEventListener("change", () => i18n.setLanguage(languageSelect.value));
+  i18n.onChange((language) => {
+    languageSelect.value = language;
+    render();
+  });
 }
-
-i18n.onChange(refreshLanguageText);
-languageSelect.addEventListener("change", () => {
-  i18n.setLanguage(languageSelect.value);
-});
-languageSelect.value = i18n.getLanguage();
 render();
+// Na herladen: direct de laatste stand van de server ophalen.
+if (activeRequest && activeRequest.status !== "cancelled") {
+  pollStatus();
+}

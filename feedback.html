@@ -4,10 +4,11 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#183e37" />
-    <link rel="stylesheet" href="styles.css" />
+    <meta name="theme-color" content="#1d1838" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#221c44" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="feedback.css" />
     <title>Linked | Give feedback</title>
 
@@ -20,13 +21,13 @@
         <b aria-hidden="true">↗</b>
         linked<span>.</span>
       </a>
-      <nav class="header-nav" aria-label="Pages">
-        <a href="index.html">Back to Linked</a>
+      <nav class="header-links" aria-label="Pages">
+        <a class="back-link" href="index.html">Help page</a>
       </nav>
     </header>
 
     <main>
-      <section class="help-card" aria-labelledby="page-title">
+      <section class="card feedback-card" aria-labelledby="page-title">
         <h1 id="page-title">Give feedback</h1>
         <p class="feedback-intro">
           Optional and anonymous. Tell us how Linked worked for you so we
@@ -160,7 +161,7 @@
 
           <button
             id="submit-button"
-            class="submit-button"
+            class="btn btn-primary btn-block submit-button"
             type="submit"
           >
             Send feedback

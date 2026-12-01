@@ -4,40 +4,52 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#183e37" />
+    <meta name="theme-color" content="#1d1838" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#221c44" media="(prefers-color-scheme: dark)" />
     <!-- Een polsbandjeslink bevat een token: nooit als referrer doorgeven. -->
     <meta name="referrer" content="no-referrer" />
-    <link rel="stylesheet" href="styles.css" />
     <title>Linked | Ask for help</title>
-
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="styles.css" />
     <script src="i18n/en.js" defer></script>
     <script src="i18n/nl.js" defer></script>
     <script src="i18n/i18n.js" defer></script>
     <script src="request-store.js" defer></script>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-    <script src="approximate-map.js" defer></script>
-    <script src="app.js" defer></script>
     <script src="wristband-api.js" defer></script>
     <script src="wristband-tap.js" defer></script>
+    <script src="confetti.js" defer></script>
+    <script src="app.js" defer></script>
   </head>
-  <body class="request-page">
+  <body>
     <header>
       <span class="brand" aria-label="Linked">
         <b aria-hidden="true">↗</b>
         linked<span>.</span>
       </span>
-      <nav class="header-nav" aria-label="Pages">
-        <a class="help-points-link" href="help-points.html">
-          <span data-i18n="nav.helpPoints">Find Help Points</span>
+      <div class="header-actions">
+        <a class="header-button feedback-link" href="feedback.html" aria-label="Give feedback" data-i18n-aria-label="nav.feedback">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path d="M4 5h16v11H9l-5 4V5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
+          </svg>
+          <span data-i18n="nav.feedbackShort">Feedback</span>
         </a>
-        <a href="feedback.html" data-i18n="nav.feedback">Give feedback</a>
-      </nav>
-      <div class="header-tools">
-        <label class="language-picker" for="language-select">
-          <span class="language-picker-label">Language / Taal</span>
+        <button
+          id="sound-toggle"
+          class="header-button sound-toggle"
+          type="button"
+          aria-pressed="true"
+        >
+          <svg class="sound-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+            <path class="sound-waves" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <path class="sound-off" d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <span id="sound-toggle-label" class="visually-hidden">Sound on</span>
+        </button>
+        <label class="header-button language-picker">
+          <span class="visually-hidden">Language / Taal</span>
           <select id="language-select" name="language">
             <option value="en">English</option>
             <option value="nl">Nederlands</option>
@@ -47,67 +59,12 @@
     </header>
 
     <main>
-      <section class="help-card" aria-labelledby="page-title">
-        <h1 id="page-title" data-i18n="help.title">Need help?</h1>
-        <p class="help-instruction" data-i18n="help.instruction">
-          Tap once to ask for help.
-        </p>
+      <section class="intro" aria-labelledby="page-title">
+        <h1 id="page-title"><span data-i18n="help.heading">A little closer to</span> <em data-i18n="help.headingEmphasis">help.</em></h1>
+      </section>
 
-        <div class="location-option">
-          <label class="location-choice" for="share-location">
-            <input id="share-location" type="checkbox" />
-            <span data-i18n="location.share">Share approximate location</span>
-            <span id="location-choice-state" class="location-choice-state">
-              OFF
-            </span>
-          </label>
-          <p
-            id="location-help"
-            class="location-help"
-            data-i18n="location.help"
-          >
-            Optional. Approximate area shared after acceptance. Map services
-            receive rounded location data.
-          </p>
-          <p
-            id="location-feedback"
-            class="location-feedback"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          >
-            Location sharing is off.
-          </p>
-          <section
-            id="request-location-preview"
-            class="location-preview"
-            data-i18n-aria-label="location.previewAria"
-            aria-label="Approximate location preview"
-            hidden
-          >
-            <div
-              id="request-location-map"
-              class="location-map"
-              role="img"
-              data-i18n-aria-label="location.mapAria"
-              aria-label="Map showing the approximate request area"
-            ></div>
-            <p class="location-label">
-              <span id="request-location-label">
-                Approximate location available
-              </span>
-            </p>
-          </section>
-          <button
-            id="location-without-button"
-            class="secondary"
-            type="button"
-            data-i18n="location.withoutButton"
-            hidden
-          >
-            Ask for help without location
-          </button>
-        </div>
+      <section class="help-card" aria-labelledby="request-title">
+        <h2 id="request-title" class="visually-hidden" data-i18n="request.title">Your help request</h2>
 
         <div
           id="wristband-notice"
@@ -120,20 +77,21 @@
           <p id="wristband-notice-text"></p>
         </div>
 
-        <button
-          id="request-button"
-          class="primary"
-          type="button"
-          aria-describedby="emergency-notice"
-        >
-          <span id="request-button-label">Ask for help</span>
-          <span aria-hidden="true">↗</span>
+        <button id="request-button" class="btn btn-help" type="button">
+          <span class="help-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="30" height="30">
+              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" />
+              <circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4" />
+              <path d="M5.6 5.6l3.9 3.9M14.5 14.5l3.9 3.9M18.4 5.6l-3.9 3.9M9.5 14.5l-3.9 3.9" stroke="currentColor" stroke-width="2.4" />
+            </svg>
+          </span>
+          <span id="request-button-label" class="help-label">Ask for help</span>
         </button>
         <button
           id="cancel-button"
-          class="secondary"
-          type="button"
+          class="btn btn-outline btn-block cancel-button"
           data-i18n="request.cancel"
+          type="button"
           hidden
         >
           Cancel request
@@ -141,46 +99,77 @@
 
         <div
           id="request-status"
-          class="status-banner"
-          hidden
+          class="status-banner request-status"
+          data-status="idle"
           role="status"
           aria-live="polite"
           aria-atomic="true"
         >
-          <strong id="status-title">No active request</strong>
-          <p id="status-description">
-            You haven’t asked for help yet.
-          </p>
+          <span class="status-dot" aria-hidden="true"></span>
+          <div>
+            <strong id="status-title">No active request</strong>
+            <p id="status-description">Tap the button when you need someone.</p>
+          </div>
         </div>
 
+        <figure
+          id="request-map"
+          class="request-map"
+          data-status="idle"
+        >
+          <svg
+            viewBox="0 0 320 180"
+            role="img"
+            aria-label="Illustration of volunteers near you"
+            data-i18n-aria-label="request.mapIllustration"
+          >
+            <g class="map-blocks">
+              <rect x="12" y="12" width="70" height="48" rx="6" />
+              <rect x="96" y="12" width="88" height="48" rx="6" />
+              <rect x="198" y="12" width="110" height="30" rx="6" />
+              <rect x="12" y="74" width="70" height="94" rx="6" />
+              <rect x="198" y="56" width="50" height="56" rx="6" />
+              <rect x="262" y="56" width="46" height="112" rx="6" />
+              <rect x="96" y="120" width="152" height="48" rx="6" />
+            </g>
+            <path
+              class="map-park"
+              d="M100 74 h40 a8 8 0 0 1 8 8 v24 a8 8 0 0 1 -8 8 h-40
+                 a4 4 0 0 1 -4 -4 v-32 a4 4 0 0 1 4 -4 z"
+            />
+            <g class="map-links">
+              <line x1="172" y1="90" x2="47" y2="36" />
+              <line x1="172" y1="90" x2="285" y2="28" />
+              <line x1="172" y1="90" x2="223" y2="145" />
+            </g>
+            <g class="map-helpers">
+              <circle cx="47" cy="36" r="7" />
+              <circle cx="285" cy="28" r="7" />
+              <circle cx="223" cy="145" r="7" />
+            </g>
+            <g class="map-pulses">
+              <circle cx="172" cy="90" r="10" />
+              <circle cx="172" cy="90" r="10" />
+            </g>
+            <circle class="map-you" cx="172" cy="90" r="9" />
+          </svg>
+        </figure>
 
-        <p id="emergency-notice" class="emergency-note">
-          <span data-i18n="emergency.noteBefore">In an emergency, call </span><a href="tel:112">112</a><span data-i18n="emergency.noteAfter">.</span>
+        <p class="demo-note">
+          <span data-i18n="emergency.prompt">Demo · Emergency?</span>
+          <a class="call-chip" href="tel:112" data-i18n="emergency.call">Call 112</a>
         </p>
         <noscript>
           <p class="script-warning">
-            Enable JavaScript to use the help button.
-            Without JavaScript, no request will be started.
-            / Schakel JavaScript in om de hulpknop te gebruiken.
-            Zonder JavaScript wordt geen verzoek gestart.
+            Turn on JavaScript to use the help button.
           </p>
         </noscript>
       </section>
 
-      <details class="settings">
-        <summary data-i18n="settings.summary">Sound settings</summary>
-        <div class="settings-content">
-          <button
-            id="sound-toggle"
-            class="sound-toggle"
-            type="button"
-            aria-pressed="true"
-          >
-            <span aria-hidden="true">♪</span>
-            <span id="sound-toggle-label">Sound on</span>
-          </button>
-        </div>
-      </details>
+      <nav class="page-nav" aria-label="Other views">
+        <a class="btn btn-ghost btn-sm" href="help-points.html" data-i18n="nav.helpPoints">Find Help Points</a>
+        <a class="btn btn-ghost btn-sm" href="volunteer.html" data-i18n="volunteer.link">Volunteer inbox →</a>
+      </nav>
     </main>
 
   </body>
