@@ -21,8 +21,25 @@ function createFakeServer() {
     return { ok: status < 400, status, json: async () => body };
   }
 
+  // Zelfde regels als validate_volunteer_details in server/help_requests.py.
+  const GENDERS = ["woman", "man", "non_binary", "not_shared"];
+  function checkDetails(details) {
+    const text = (value) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : null);
+    const name = text(details.name);
+    const clothing = text(details.clothing);
+    if (name === null || name.length < 1 || name.length > 40) return { field: "name" };
+    if (!GENDERS.includes(details.gender)) return { field: "gender" };
+    const age = details.age;
+    if (!Number.isInteger(age) || age < 18 || age > 99) return { field: "age" };
+    if (clothing === null || clothing.length < 3 || clothing.length > 200) {
+      return { field: "clothing" };
+    }
+    return { value: { name, gender: details.gender, age, clothing } };
+  }
+
+  // Andere vrijwilligers zien de gegevens van de vrijwilliger nooit.
   function forVolunteer(request, session) {
-    const { secret, ...rest } = request;
+    const { secret, volunteer, ...rest } = request;
     return { ...rest, acceptedByMe: request.acceptedBy === session.user?.username };
   }
 
@@ -32,6 +49,7 @@ function createFakeServer() {
       status: request.status,
       createdAt: request.createdAt,
       acceptedAt: request.acceptedAt,
+      volunteer: request.status === "accepted" ? (request.volunteer ?? null) : null,
     };
   }
 
@@ -110,9 +128,14 @@ function createFakeServer() {
           if (request.status === "cancelled") {
             return reply(409, { ok: false, error: "REQUEST_CANCELLED" });
           }
+          const checked = checkDetails(body);
+          if (checked.field) {
+            return reply(400, { ok: false, error: "INVALID_VOLUNTEER_DETAILS", field: checked.field });
+          }
           if (request.status === "accepted" && request.acceptedBy !== session.user.username) {
             return reply(409, { ok: false, error: "ALREADY_ACCEPTED" });
           }
+          if (request.status !== "accepted") request.volunteer = checked.value;
           request.status = "accepted";
           request.acceptedBy = session.user.username;
           request.acceptedAt ??= "2026-11-26T21:00:00+00:00";
@@ -121,7 +144,10 @@ function createFakeServer() {
         if (!request || headers["X-Linked-Secret"] !== request.secret) {
           return reply(404, { ok: false, error: "NOT_FOUND" });
         }
-        if (match[2] === "/cancel") request.status = "cancelled";
+        if (match[2] === "/cancel") {
+          request.status = "cancelled";
+          request.volunteer = null;
+        }
         return reply(200, { ok: true, request: forRequester(request) });
       }
       return reply(404, { ok: false, error: "NOT_FOUND" });

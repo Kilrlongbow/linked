@@ -137,6 +137,85 @@
         </button>
       </section>
 
+      <!-- Bij Accept: de vrijwilliger vertelt hoe de aanvrager hem of haar herkent. -->
+      <section
+        id="accept-card"
+        class="inbox-card accept-card"
+        aria-labelledby="accept-title"
+        hidden
+      >
+        <div class="card-top">
+          <span class="eyebrow">BEFORE YOU GO</span>
+        </div>
+        <h2 id="accept-title">How will they recognise you?</h2>
+        <p id="accept-summary" class="inbox-status"></p>
+        <p class="accept-privacy">
+          Only the person you are helping sees this, and only after you
+          accept. It is deleted with the request.
+        </p>
+        <form id="accept-form" class="stacked-form accept-form" novalidate>
+          <label for="accept-name">Your first name</label>
+          <input
+            id="accept-name"
+            name="name"
+            maxlength="40"
+            autocomplete="given-name"
+            aria-describedby="accept-error"
+            required
+          />
+
+          <div class="accept-row">
+            <div>
+              <label for="accept-gender">Gender</label>
+              <select id="accept-gender" name="gender" aria-describedby="accept-error" required>
+                <option value="">Choose…</option>
+                <option value="woman">Woman</option>
+                <option value="man">Man</option>
+                <option value="non_binary">Non-binary</option>
+                <option value="not_shared">Prefer not to say</option>
+              </select>
+            </div>
+            <div>
+              <label for="accept-age">Age</label>
+              <input
+                id="accept-age"
+                name="age"
+                type="number"
+                inputmode="numeric"
+                min="18"
+                max="99"
+                step="1"
+                autocomplete="off"
+                aria-describedby="accept-error"
+                required
+              />
+            </div>
+          </div>
+
+          <label for="accept-clothing">What are you wearing right now?</label>
+          <textarea
+            id="accept-clothing"
+            name="clothing"
+            rows="2"
+            maxlength="200"
+            placeholder="e.g. red jacket, black cap, white trainers"
+            aria-describedby="accept-clothing-hint accept-error"
+            required
+          ></textarea>
+          <p id="accept-clothing-hint" class="accept-hint">
+            Mention colours and anything that stands out, so they can spot you.
+          </p>
+
+          <p id="accept-error" class="field-error" role="alert" hidden></p>
+          <div class="accept-actions">
+            <button id="accept-submit" class="primary" type="submit">
+              Accept and send details <span aria-hidden="true">↗</span>
+            </button>
+            <button id="accept-cancel" class="secondary" type="button">Back</button>
+          </div>
+        </form>
+      </section>
+
       <section
         class="inbox-card nearby-card"
         aria-labelledby="nearby-title"

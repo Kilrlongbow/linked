@@ -88,7 +88,9 @@ const ids = [
   "volunteer-area", "availability-card", "availability-toggle", "availability-value",
   "availability-hint", "nearby-status", "requests-map", "tap-request-list",
   "clear-tap-requests", "tap-alert", "tap-alert-text", "dismiss-tap-alert",
-  "reader-status",
+  "reader-status", "accept-card", "accept-summary", "accept-form", "accept-name",
+  "accept-gender", "accept-age", "accept-clothing", "accept-error", "accept-submit",
+  "accept-cancel",
 ];
 
 // Eén browser op één apparaat.
@@ -97,7 +99,7 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
   for (const id of ids) {
     assert.ok(html.includes(`id="${id}"`), `volunteer.html mist #${id}`);
     const element = createElement();
-    element.hidden = ["signin-card", "volunteer-area", "tap-alert", "page-message"].includes(id);
+    element.hidden = ["signin-card", "volunteer-area", "tap-alert", "page-message", "accept-card", "accept-error"].includes(id);
     elements.set(id, element);
   }
 
@@ -123,8 +125,9 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
     createElement,
     addEventListener() {},
   };
+  const storage = createStorage();
   const context = vm.createContext({
-    localStorage: createStorage(),
+    localStorage: storage,
     location: { hostname },
     fetch,
     L: leaflet,
@@ -148,6 +151,7 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
 
   const page = {
     elements,
+    storage,
     leaflet,
     timers,
     bridgeCalls,
@@ -173,6 +177,21 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
     },
     async click(id) {
       await elements.get(id).listeners.click();
+      await settle();
+    },
+    // Accept-knop ingedrukt: het formulier opent, er is nog niets verstuurd.
+    openAccept: async (index) => {
+      await page.acceptButton(index).listeners.click();
+      await settle();
+    },
+    fillAccept(values = {}) {
+      const form = { name: "Sam", gender: "woman", age: "27", clothing: "Red jacket, black cap", ...values };
+      for (const [field, value] of Object.entries(form)) {
+        elements.get(`accept-${field}`).value = value;
+      }
+    },
+    async submitAccept() {
+      await elements.get("accept-form").listeners.submit({ preventDefault() {} });
       await settle();
     },
   };
@@ -240,16 +259,97 @@ async function askHelp(server, body = {}) {
   assert.ok(details.includes("wristband WB-0001 at Glow"), details);
   assert.ok(laptop.items()[1].children[0].children[1].textContent.includes("via the Linked app"));
 
-  // 4. Laptop accepteert; de tablet ziet dat bij de volgende ronde.
-  await laptop.acceptButton(0).listeners.click();
-  await settle();
+  // 4. Laptop drukt op Accept: eerst het formulier, pas daarna de acceptatie.
+  const acceptsBefore = server.state.calls.filter((c) => c.path.endsWith("/accept")).length;
+  await laptop.openAccept(0);
+  assert.equal(laptop.get("accept-card").hidden, false, "Formulier opent bij Accept");
+  assert.equal(laptop.get("accept-summary").textContent, "Request 2 · 330 m away");
+  assert.equal(laptop.get("accept-name").value, "helper", "Naam vooraf: gebruikersnaam");
+  assert.equal(laptop.get("accept-clothing").value, "", "Kleding nooit vooraf ingevuld");
+  assert.equal(
+    server.state.calls.filter((c) => c.path.endsWith("/accept")).length,
+    acceptsBefore,
+    "Nog niets naar de server gestuurd",
+  );
+
+  // Onvolledig: foutmelding bij het veld, niets verstuurd, invoer blijft.
+  laptop.fillAccept({ name: "Sam", gender: "", age: "27", clothing: "Red jacket" });
+  await laptop.submitAccept();
+  assert.equal(laptop.get("accept-error").hidden, false);
+  assert.equal(laptop.get("accept-error").textContent,
+    "Choose an option for gender, or Prefer not to say.");
+  assert.equal(laptop.get("accept-gender").focused, true, "Focus naar het veld met de fout");
+  assert.equal(laptop.get("accept-gender").attributes["aria-invalid"], "true");
+  assert.equal(laptop.get("accept-clothing").value, "Red jacket", "Invoer blijft staan");
+  for (const [values, field, message] of [
+    [{ name: "   " }, "name", "Enter your first name (up to 40 characters)."],
+    [{ age: "17" }, "age", "Enter your age as a whole number from 18 to 99."],
+    [{ age: "abc" }, "age", "Enter your age as a whole number from 18 to 99."],
+    [{ age: "27.5" }, "age", "Enter your age as a whole number from 18 to 99."],
+    [{ clothing: "ab" }, "clothing", "Describe what you are wearing (at least 3 characters)."],
+  ]) {
+    laptop.fillAccept(values);
+    await laptop.submitAccept();
+    assert.equal(laptop.get("accept-error").textContent, message, JSON.stringify(values));
+    assert.equal(laptop.get(`accept-${field}`).focused, true);
+  }
+  assert.equal(
+    server.state.calls.filter((c) => c.path.endsWith("/accept")).length,
+    acceptsBefore,
+    "Een ongeldig formulier verstuurt niets",
+  );
+
+  // Terug: formulier dicht, de aanvraag blijft wachten.
+  await laptop.click("accept-cancel");
+  assert.equal(laptop.get("accept-card").hidden, true);
+  assert.equal(server.state.requests.find((r) => r.id === "req-2").status, "pending");
+
+  // Geldig: nu gaat de acceptatie met de gegevens naar de server.
+  await laptop.openAccept(0);
+  laptop.fillAccept({ name: "  Sam  ", age: "27", clothing: "Red   jacket, black cap" });
+  await laptop.submitAccept();
+  const acceptCall = server.state.calls.filter((c) => c.path.endsWith("/accept")).at(-1);
+  assert.deepEqual(acceptCall.body, {
+    name: "Sam", gender: "woman", age: 27, clothing: "Red jacket, black cap",
+  });
+  assert.equal(laptop.get("accept-card").hidden, true, "Formulier dicht na acceptatie");
   assert.equal(laptop.states().filter((s) => s === "Accepted by you").length, 1);
   assert.equal(laptop.items().find((i) => i.dataset.status === "accepted").children.length, 1,
     "Geen knop meer bij een geaccepteerde aanvraag");
+  // Wat de vrijwilliger deelde is voor de aanvrager; geen ander ziet het in de lijst.
+  const other = server.device();
+  await other.fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "X-Linked-Request": "1" },
+    body: JSON.stringify({ username: "helper2", password: server.PASSWORD }),
+  });
+  const otherList = JSON.stringify(await (await other.fetch("/api/help-requests")).json());
+  assert.ok(!otherList.includes("Red jacket") && !otherList.includes('"clothing"'),
+    "Andere vrijwilligers zien de gegevens niet");
+
   await tablet.poll();
   assert.ok(tablet.states().includes("Accepted by helper"));
   assert.equal(tablet.get("nearby-status").textContent, "1 waiting. Closest: 1.0 km away.");
   assert.equal(tablet.get("tap-alert").hidden, true, "Melding weg na acceptatie elders");
+
+  // Tweede keer: naam, geslacht en leeftijd staan klaar, kleding niet.
+  await tablet.openAccept(0);
+  assert.equal(tablet.get("accept-name").value, "helper2", "Tablet kent het profiel van de laptop niet");
+  await tablet.click("accept-cancel");
+  await laptop.signIn("helper");
+  await askHelp(server);
+  await laptop.poll();
+  await laptop.openAccept(0);
+  assert.deepEqual(
+    [laptop.get("accept-name").value, laptop.get("accept-gender").value, laptop.get("accept-age").value],
+    ["Sam", "woman", 27],
+    "Gegevens van vorige keer onthouden op dit apparaat",
+  );
+  assert.equal(laptop.get("accept-clothing").value, "");
+  await laptop.click("accept-cancel");
+  // Opruimen: dit extra verzoek hoort niet bij de rest van de test.
+  server.state.requests.pop();
+  await laptop.poll();
 
   // 5. Tablet drukt op een verouderde knop: te laat, duidelijke melding.
   await tablet.signIn("helper2");
@@ -261,13 +361,34 @@ async function askHelp(server, body = {}) {
     && item.children[0].children[0].textContent.startsWith("Request 1"));
   await stale.children[1].listeners.click();
   await settle();
+  assert.equal(tablet.get("accept-card").hidden, false, "Verouderde knop opent nog het formulier");
+  tablet.fillAccept({ name: "Alex", clothing: "Green hat" });
+  await tablet.submitAccept();
   assert.equal(tablet.get("page-message").textContent,
     "Another volunteer already accepted this request.");
   assert.equal(tablet.get("page-message").hidden, false);
+  assert.equal(tablet.get("accept-card").hidden, true, "Te laat: formulier dicht");
   assert.ok(!tablet.states().includes("Waiting"));
+  assert.equal(server.state.requests[0].volunteer, undefined,
+    "De eerste vrijwilliger houdt zijn gegevens; die van de te late komen er niet bij");
+
+  // 5b. Formulier staat open en een ander is sneller: bij de volgende ronde dicht.
+  await askHelp(server);
+  await tablet.poll();
+  await tablet.openAccept(0);
+  assert.equal(tablet.get("accept-card").hidden, false);
+  const taken = server.state.requests.at(-1);
+  taken.status = "accepted";
+  taken.acceptedBy = "helper";
+  await tablet.poll();
+  assert.equal(tablet.get("accept-card").hidden, true, "Formulier dicht als een ander het nam");
+  assert.equal(tablet.get("page-message").textContent, "This request is no longer available.");
+  server.state.requests.pop();
+  await tablet.poll();
+  tablet.get("page-message").hidden = true;
 
   // 6. Onbeschikbaar: wachtende aanvragen verborgen, geaccepteerde zichtbaar.
-  await askHelp(server);
+  const sixthId = await askHelp(server);
   await tablet.poll();
   await tablet.click("availability-toggle");
   assert.equal(tablet.get("availability-value").textContent, "Unavailable");
@@ -278,9 +399,9 @@ async function askHelp(server, body = {}) {
 
   // 7. Aanvrager annuleert: verdwijnt overal.
   const phone = server.device();
-  await phone.fetch("/api/help-requests/req-3/cancel", {
+  await phone.fetch(`/api/help-requests/${sixthId}/cancel`, {
     method: "POST",
-    headers: { "X-Linked-Request": "1", "X-Linked-Secret": "secret-req-3" },
+    headers: { "X-Linked-Request": "1", "X-Linked-Secret": `secret-${sixthId}` },
   });
   await laptop.poll();
   assert.equal(laptop.items().length, 2);
@@ -300,6 +421,42 @@ async function askHelp(server, body = {}) {
   assert.equal(expired.get("signin-card").hidden, false);
   assert.equal(expired.get("volunteer-area").hidden, true);
   assert.equal(expired.get("sign-out").hidden, true);
+
+  // 9b. Formulier: geen verbinding, onbeschikbaar en uitloggen op een gedeeld apparaat.
+  const shared = await openPage(server);
+  await shared.signIn("helper");
+  await askHelp(server);
+  await shared.poll();
+  const open = () => shared.items().findIndex((item) => item.children[1]?.textContent === "Accept");
+  await shared.openAccept(open());
+  shared.fillAccept({ name: "Jo", gender: "not_shared", age: "41", clothing: "Blue coat" });
+  server.state.online = false;
+  await shared.submitAccept();
+  assert.equal(shared.get("accept-card").hidden, false, "Offline: formulier blijft open");
+  assert.equal(shared.get("accept-error").textContent,
+    "Could not reach Linked. Check your internet connection.");
+  assert.equal(shared.get("accept-clothing").value, "Blue coat", "Offline: invoer blijft");
+  assert.equal(shared.get("accept-submit").disabled, false, "Offline: opnieuw proberen kan");
+  server.state.online = true;
+  // Onbeschikbaar terwijl het formulier openstaat: dicht, niets verstuurd.
+  const sentBefore = server.state.calls.filter((c) => c.path.endsWith("/accept")).length;
+  await shared.click("availability-toggle");
+  assert.equal(shared.get("accept-card").hidden, true, "Onbeschikbaar sluit het formulier");
+  await shared.click("availability-toggle");
+  assert.equal(server.state.calls.filter((c) => c.path.endsWith("/accept")).length, sentBefore,
+    "Onbeschikbaar worden verstuurt niets");
+
+  await shared.openAccept(open());
+  shared.fillAccept({ name: "Jo", gender: "not_shared", age: "41", clothing: "Blue coat" });
+  await shared.submitAccept();
+  assert.equal(shared.get("accept-card").hidden, true);
+  assert.deepEqual(JSON.parse(shared.storage.getItem("linked.volunteer-profile.v1")),
+    { name: "Jo", gender: "not_shared", age: 41 });
+  assert.ok(!shared.storage.getItem("linked.volunteer-profile.v1").includes("Blue coat"),
+    "Kleding wordt nooit bewaard");
+  await shared.click("sign-out");
+  assert.equal(shared.storage.getItem("linked.volunteer-profile.v1"), null,
+    "Uitloggen wist het bewaarde profiel");
 
   // 10. Beheerder: mag alles leegmaken.
   const admin = await openPage(server);
@@ -346,8 +503,9 @@ async function askHelp(server, body = {}) {
 
   console.log(
     "Passed: sign-in gate, two volunteers on different devices see the same " +
-      "requests, alert for new requests, accept shows on every device, stale accept " +
-      "refused, availability, cancel by requester, offline, sign out, admin clear, " +
+      "requests, alert for new requests, accept asks how the requester recognises you " +
+      "(validation, prefill, offline, too late, closes when unavailable or taken, profile wiped " +
+      "on sign-out), accept shows on every device, stale accept refused, availability, cancel by requester, offline, sign out, admin clear, " +
       "reader taps only on localhost and shared with every device, role revoked.",
   );
 })().catch((error) => {

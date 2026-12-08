@@ -5,6 +5,11 @@
 ((global) => {
   const storageKey = "linked.help-request.v2";
   const availabilityKey = "linked.volunteer-availability.v1";
+  // Naam, geslacht en leeftijd van de vrijwilliger op dit apparaat, zodat
+  // die ze niet bij elke acceptatie opnieuw hoeft in te vullen. Kleding
+  // hoort er bewust niet bij: die is elke keer anders.
+  const profileKey = "linked.volunteer-profile.v1";
+  const validGenders = new Set(["woman", "man", "non_binary", "not_shared"]);
   const validStatuses = new Set(["pending", "accepted", "cancelled"]);
   const validAvailability = new Set(["available", "unavailable"]);
 
@@ -27,6 +32,43 @@
 
     global.localStorage.setItem(availabilityKey, status);
     return status;
+  }
+
+  function getProfile() {
+    let profile;
+    try {
+      profile = JSON.parse(global.localStorage.getItem(profileKey));
+    } catch (error) {
+      console.error("Could not read the saved volunteer profile.", error);
+      return null;
+    }
+    if (profile === null || typeof profile !== "object") {
+      return null;
+    }
+    return {
+      name: typeof profile.name === "string" ? profile.name.slice(0, 40) : "",
+      gender: validGenders.has(profile.gender) ? profile.gender : "",
+      age: Number.isInteger(profile.age) ? profile.age : null,
+    };
+  }
+
+  // Opslaan mag mislukken (privémodus, volle opslag): dan typt men opnieuw.
+  function saveProfile({ name, gender, age }) {
+    try {
+      global.localStorage.setItem(profileKey, JSON.stringify({ name, gender, age }));
+      return true;
+    } catch (error) {
+      console.error("Could not save the volunteer profile.", error);
+      return false;
+    }
+  }
+
+  function clearProfile() {
+    try {
+      global.localStorage.removeItem(profileKey);
+    } catch (error) {
+      console.error("Could not clear the volunteer profile.", error);
+    }
   }
 
   function isValidRequest(request) {
@@ -95,5 +137,8 @@
     clearRequest,
     getAvailability,
     setAvailability,
+    getProfile,
+    saveProfile,
+    clearProfile,
   });
 })(globalThis);

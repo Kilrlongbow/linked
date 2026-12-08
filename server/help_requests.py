@@ -7,6 +7,7 @@ annuleren. Vrijwilligers en beheerders zien de lijst en kunnen accepteren.
 
 import hmac
 import math
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,17 @@ ACCEPTED_VISIBLE_FOR = timedelta(hours=2)
 # Rem op misbruik van het openbare aanmaken.
 MAX_PENDING = 100
 LIST_LIMIT = 100
+
+# Wat de aanvrager over de vrijwilliger te zien krijgt (zie accept()).
+GENDERS = ("woman", "man", "non_binary", "not_shared")
+MIN_VOLUNTEER_AGE = 18
+MAX_VOLUNTEER_AGE = 99
+NAME_MAX = 40
+CLOTHING_MIN = 3
+CLOTHING_MAX = 200
+# Steuntekens (regeleinden, tabs, onzichtbare tekens) horen niet in een naam.
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")
+
 
 def now():
     # Microseconden: de volgorde van binnenkomst moet exact zijn.
@@ -68,6 +80,18 @@ def get_required(db, request_id):
     return row
 
 
+def volunteer_details(row):
+    """Wat de aanvrager van de vrijwilliger ziet: alleen na acceptatie."""
+    if row["status"] != "accepted" or row["volunteer_name"] is None:
+        return None
+    return {
+        "name": row["volunteer_name"],
+        "gender": row["volunteer_gender"],
+        "age": row["volunteer_age"],
+        "clothing": row["volunteer_clothing"],
+    }
+
+
 def for_requester(row):
     return {
         "id": row["id"],
@@ -75,7 +99,42 @@ def for_requester(row):
         "createdAt": row["created_at"],
         "acceptedAt": row["accepted_at"],
         "cancelledAt": row["cancelled_at"],
+        "volunteer": volunteer_details(row),
     }
+
+
+def clean_text(value, field, minimum, maximum):
+    """Eén regel tekst: witruimte netjes, geen stuurtekens, vaste lengte."""
+    if not isinstance(value, str):
+        raise WristbandError("INVALID_VOLUNTEER_DETAILS", 400, field=field)
+    text = " ".join(CONTROL_CHARACTERS.sub(" ", value).split())
+    if not minimum <= len(text) <= maximum:
+        raise WristbandError("INVALID_VOLUNTEER_DETAILS", 400, field=field)
+    return text
+
+
+def validate_volunteer_details(details):
+    """Controleert de gegevens die een vrijwilliger bij accepteren meegeeft.
+
+    De fout noemt het veld (field), zodat de pagina bij het juiste veld kan
+    waarschuwen. Leeg, te lang of een onbekende keuze wordt geweigerd.
+    """
+    if not isinstance(details, dict):
+        raise WristbandError("INVALID_VOLUNTEER_DETAILS", 400, field="name")
+    name = clean_text(details.get("name"), "name", 1, NAME_MAX)
+    clothing = clean_text(details.get("clothing"), "clothing", CLOTHING_MIN, CLOTHING_MAX)
+    gender = details.get("gender")
+    if gender not in GENDERS:
+        raise WristbandError("INVALID_VOLUNTEER_DETAILS", 400, field="gender")
+    age = details.get("age")
+    # bool is in Python een int: True mag geen leeftijd van 1 zijn.
+    if (
+        isinstance(age, bool)
+        or not isinstance(age, int)
+        or not MIN_VOLUNTEER_AGE <= age <= MAX_VOLUNTEER_AGE
+    ):
+        raise WristbandError("INVALID_VOLUNTEER_DETAILS", 400, field="age")
+    return {"name": name, "gender": gender, "age": age, "clothing": clothing}
 
 
 def for_volunteer(row, user_id):
@@ -166,14 +225,21 @@ def cancel(db, request_id, secret):
         timestamp = now()
         db.execute(
             "UPDATE help_requests SET status = 'cancelled', cancelled_at = ?,"
-            " updated_at = ? WHERE id = ?",
+            " updated_at = ?, volunteer_name = NULL, volunteer_gender = NULL,"
+            " volunteer_age = NULL, volunteer_clothing = NULL WHERE id = ?",
             (timestamp, timestamp, request_id),
         )
         return for_requester(get(db, request_id))
 
 
-def accept(db, request_id, user_id):
-    """Wie het eerst komt: een tweede vrijwilliger krijgt ALREADY_ACCEPTED."""
+def accept(db, request_id, user_id, details):
+    """Wie het eerst komt: een tweede vrijwilliger krijgt ALREADY_ACCEPTED.
+
+    details: naam, geslacht, leeftijd en kleding waaraan de aanvrager de
+    vrijwilliger herkent. Ze worden bij deze ene aanvraag bewaard.
+    """
+    # Eerst controleren: een onvolledig formulier mag nooit accepteren.
+    details = validate_volunteer_details(details)
     with transaction(db):
         row = get_required(db, request_id)
         if row["status"] == "cancelled":
@@ -187,8 +253,11 @@ def accept(db, request_id, user_id):
         timestamp = now()
         db.execute(
             "UPDATE help_requests SET status = 'accepted', accepted_by = ?,"
-            " accepted_at = ?, updated_at = ? WHERE id = ?",
-            (user_id, timestamp, timestamp, request_id),
+            " accepted_at = ?, updated_at = ?, volunteer_name = ?,"
+            " volunteer_gender = ?, volunteer_age = ?, volunteer_clothing = ?"
+            " WHERE id = ?",
+            (user_id, timestamp, timestamp, details["name"], details["gender"],
+             details["age"], details["clothing"], request_id),
         )
         return for_volunteer(get(db, request_id), user_id)
 

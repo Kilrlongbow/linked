@@ -419,3 +419,93 @@
     padding: 16px;
   }
 }
+
+/* ---- Accepteren: hoe herkent de aanvrager mij? ---- */
+
+.accept-card {
+  margin-bottom: 20px;
+  border-color: var(--violet);
+  box-shadow: 0 0 0 1px var(--violet), var(--shadow);
+}
+
+.accept-card h2 {
+  margin: 8px 0 4px;
+}
+
+.accept-privacy,
+.accept-hint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.accept-hint {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.accept-form select,
+.accept-form textarea {
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* voorkomt inzoomen op iOS */
+}
+
+.accept-form select {
+  min-height: 48px;
+  padding: 0 12px;
+}
+
+.accept-form textarea {
+  min-height: 84px;
+  padding: 12px 14px;
+  resize: vertical;
+}
+
+.accept-form select:focus-visible,
+.accept-form textarea:focus-visible {
+  border-color: var(--violet);
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Een veld met een fout valt op zonder alleen op kleur te leunen: dikkere rand. */
+.accept-form [aria-invalid="true"] {
+  border-color: var(--danger);
+  border-width: 3px;
+}
+
+.accept-row {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 12px;
+}
+
+.accept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.accept-actions .primary,
+.accept-actions .secondary {
+  justify-content: center;
+  margin: 0;
+}
+
+.accept-actions .primary {
+  flex: 1 1 220px;
+}
+
+@media (max-width: 380px) {
+  .accept-row {
+    grid-template-columns: 1fr;
+  }
+}

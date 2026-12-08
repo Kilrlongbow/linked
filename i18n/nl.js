@@ -86,4 +86,15 @@ globalThis.LinkedTranslations.nl = {
   "status.failed.description": "Controleer je verbinding en probeer het opnieuw. Noodgeval? Bel 112.",
   "status.cancelFailed.title": "Annuleren is nog niet gelukt",
   "status.cancelFailed.description": "Je verzoek staat nog open. Controleer je verbinding en probeer het opnieuw.",
+
+  "volunteer.eyebrow": "Wie komt er",
+  "volunteer.gender": "Geslacht",
+  "volunteer.gender.woman": "Vrouw",
+  "volunteer.gender.man": "Man",
+  "volunteer.gender.non_binary": "Non-binair",
+  "volunteer.age": "Leeftijd",
+  "volunteer.ageValue": "{age} jaar",
+  "volunteer.clothing": "Draagt",
+  "volunteer.safety":
+    "Ga alleen mee met iemand die hierbij past. Klopt het niet of voel je je onveilig? Bel 112.",
 };

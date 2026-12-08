@@ -374,7 +374,9 @@ def register_routes(app):
     @app.post("/api/help-requests/<request_id>/accept")
     @require_role(*VOLUNTEER_ROLES)
     def accept_help_request(request_id):
-        row = help_requests.accept(get_db(), request_id, current_user()["id"])
+        row = help_requests.accept(
+            get_db(), request_id, current_user()["id"], json_body()
+        )
         return jsonify({"ok": True, "request": row})
 
     # ---- De webapp zelf -------------------------------------------------

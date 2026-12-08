@@ -85,4 +85,15 @@ globalThis.LinkedTranslations.en = {
   "status.failed.description": "Check your connection and try again. Emergency? Call 112.",
   "status.cancelFailed.title": "Could not cancel yet",
   "status.cancelFailed.description": "Your request is still open. Check your connection and try again.",
+
+  "volunteer.eyebrow": "Who is coming",
+  "volunteer.gender": "Gender",
+  "volunteer.gender.woman": "Woman",
+  "volunteer.gender.man": "Man",
+  "volunteer.gender.non_binary": "Non-binary",
+  "volunteer.age": "Age",
+  "volunteer.ageValue": "{age} years old",
+  "volunteer.clothing": "Wearing",
+  "volunteer.safety":
+    "Only go with someone who matches this. If it doesn’t match or you feel unsafe, call 112.",
 };

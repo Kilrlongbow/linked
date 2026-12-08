@@ -53,12 +53,43 @@ server/.venv/bin/python -m server.manage create-user <naam> --role volunteer
 1. Log op apparaat A en B in op `/volunteer.html`.
 2. Open de hulppagina op een telefoon en klik **Ask for help**: **Request
    sent** verschijnt, en binnen enkele seconden staat de aanvraag op A en B.
-3. Klik op A **Accept**: A toont **Accepted by you**, B **Accepted by …**,
-   de telefoon **A volunteer is on the way**.
+3. Klik op A **Accept**, vul het formulier in en kies **Accept and send
+   details**: A toont **Accepted by you**, B **Accepted by …**, de telefoon
+   **A volunteer is on the way** en de kaart **Who is coming** met de
+   gegevens.
 4. Vraag opnieuw hulp en annuleer op de telefoon: de aanvraag verdwijnt op
    A en B.
 5. Zet de telefoon offline en vraag hulp: **Your request could not be sent**
    met **Try again**.
+
+## Wie komt er? (gegevens van de vrijwilliger)
+
+De aanvrager ziet na acceptatie wie er komt, zodat die weet op wie hij of zij
+moet letten: naam, geslacht, leeftijd en kleding.
+
+- **Vrijwilliger:** **Accept** opent eerst het formulier **How will they
+  recognise you?** (voornaam, geslacht, leeftijd, wat je nu aanhebt). Pas na
+  **Accept and send details** gaat de acceptatie naar de server. Een
+  onvolledig formulier accepteert niets. Naam, geslacht en leeftijd worden op
+  dat apparaat onthouden (`linked.volunteer-profile.v1`); kleding nooit, want
+  die is elke keer anders. Uitloggen wist het onthouden profiel.
+- **Aanvrager:** op `index.html` verschijnt de kaart **Who is coming** zodra de
+  aanvraag geaccepteerd is, met de kleding het grootst. Kiest de vrijwilliger
+  **Prefer not to say** bij geslacht, dan toont de kaart die regel niet.
+  Beschikbaar in het Engels en Nederlands (`volunteer.*` in `i18n/`).
+- **Privacy:** de gegevens staan bij die ene aanvraag
+  (`volunteer_*` kolommen, migratie `003`), niet in een profiel. Alleen de
+  aanvrager met het geheim ziet ze, en pas na acceptatie. Andere vrijwilligers
+  zien ze nooit in de lijst. Ze verdwijnen bij annuleren en bij **Clear all
+  requests**. De telefoon van de aanvrager bewaart ze niet in `localStorage`;
+  na herladen worden ze opnieuw opgehaald.
+- **Regels (server beslist):** naam 1–40 tekens, kleding 3–200 tekens,
+  leeftijd een geheel getal van 18 tot 99, geslacht `woman`, `man`,
+  `non_binary` of `not_shared`. Stuurtekens en dubbele spaties worden
+  opgeschoond. Grenzen staan bovenaan `server/help_requests.py`.
+- **Bestaande aanvragen:** een aanvraag die al geaccepteerd was vóór deze
+  wijziging heeft geen gegevens; de aanvrager ziet dan alleen **A volunteer is
+  on the way**.
 
 ## Kaart en geluid (branch `feature/map-and-sound`)
 
@@ -536,5 +567,3 @@ Er is geen Git-geschiedenis herschreven en niets gepusht.
 
 De analyse, scopekeuzes, rol van Codex en voorgestelde acht weken
 vervolgwerk staan in [PROJECTKEUZES.md](PROJECTKEUZES.md).
-
-<!-- Rayan feature branch initialized -->

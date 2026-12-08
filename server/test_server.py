@@ -19,6 +19,8 @@ OTHER_UID = "04B1C2D3E4F501"
 HEADERS = {"X-Linked-Request": "1"}
 # Eén keer hashen: 600.000 PBKDF2-rondes per test is traag.
 PASSWORD_HASH = hash_password("correct horse battery")
+# Wat een vrijwilliger bij accepteren invult: hoe de aanvrager hem herkent.
+DETAILS = {"name": "Sam", "gender": "woman", "age": 27, "clothing": "Red jacket, black cap"}
 
 
 class ServerTest(unittest.TestCase):
@@ -350,6 +352,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(response.status_code, 201, response.json)
         return response.json["request"]["id"], response.json["secret"]
 
+    def accept(self, request_id, client=None, **changes):
+        details = {**DETAILS, **changes}
+        return self.post(f"/api/help-requests/{request_id}/accept", details, client=client)
+
     def requester_get(self, request_id, secret, client=None):
         client = client or self.app.test_client()
         return client.get(f"/api/help-requests/{request_id}",
@@ -372,15 +378,15 @@ class ServerTest(unittest.TestCase):
             self.assertNotIn("secret", listed[0])
             self.assertNotIn("secret_hash", listed[0])
 
-        accepted = self.post(f"/api/help-requests/{request_id}/accept", client=laptop)
+        accepted = self.accept(request_id, client=laptop)
         self.assertEqual(accepted.status_code, 200, accepted.json)
         self.assertTrue(accepted.json["request"]["acceptedByMe"])
 
         # De tweede vrijwilliger is te laat; de eerste mag nogmaals (idempotent).
-        late = self.post(f"/api/help-requests/{request_id}/accept", client=tablet)
+        late = self.accept(request_id, client=tablet, name="Other")
         self.assertEqual((late.status_code, late.json["error"]), (409, "ALREADY_ACCEPTED"))
         self.assertEqual(late.json["request"]["acceptedBy"], "helper")
-        again = self.post(f"/api/help-requests/{request_id}/accept", client=laptop)
+        again = self.accept(request_id, client=laptop)
         self.assertEqual(again.status_code, 200)
 
         seen = tablet.get("/api/help-requests").json["requests"][0]
@@ -389,6 +395,111 @@ class ServerTest(unittest.TestCase):
         status = self.requester_get(request_id, secret, phone).json["request"]
         self.assertEqual(status["status"], "accepted")
         self.assertIsNotNone(status["acceptedAt"])
+
+    # -- wie komt er? (gegevens van de vrijwilliger) ------------------------
+
+    def test_requester_sees_who_is_coming_only_after_accepting(self):
+        phone = self.app.test_client()
+        request_id, secret = self.ask_help(phone)
+        pending = self.requester_get(request_id, secret, phone).json["request"]
+        self.assertIsNone(pending["volunteer"])
+
+        laptop = self.login("helper", self.app.test_client())
+        self.assertEqual(self.accept(request_id, client=laptop).status_code, 200)
+
+        seen = self.requester_get(request_id, secret, phone).json["request"]
+        self.assertEqual(seen["volunteer"], {
+            "name": "Sam", "gender": "woman", "age": 27,
+            "clothing": "Red jacket, black cap",
+        })
+        # Zonder het juiste geheim: niets, ook geen gegevens.
+        self.assertEqual(self.requester_get(request_id, "x" * 32, phone).status_code, 404)
+
+    def test_volunteer_details_are_not_shown_to_other_volunteers(self):
+        request_id, _ = self.ask_help()
+        laptop = self.login("helper", self.app.test_client())
+        tablet = self.login("admin2", self.app.test_client())
+        accepted = self.accept(request_id, client=laptop)
+        self.assertNotIn("Red jacket", str(accepted.json))
+        for device in (laptop, tablet):
+            listing = str(device.get("/api/help-requests").json)
+            for private in ("Red jacket", "Sam", "volunteer_", "clothing"):
+                self.assertNotIn(private, listing.replace("helper", ""), private)
+        late = self.accept(request_id, client=tablet, name="Other")
+        self.assertNotIn("Red jacket", str(late.json))
+
+    def test_accept_requires_valid_details(self):
+        request_id, secret = self.ask_help()
+        self.login("helper")
+        bad = [
+            ({"name": ""}, "name"),
+            ({"name": "   "}, "name"),
+            ({"name": "x" * 41}, "name"),
+            ({"name": 7}, "name"),
+            ({"gender": "robot"}, "gender"),
+            ({"gender": None}, "gender"),
+            ({"age": 17}, "age"),
+            ({"age": 100}, "age"),
+            ({"age": "27"}, "age"),
+            ({"age": 27.5}, "age"),
+            ({"age": True}, "age"),
+            ({"clothing": ""}, "clothing"),
+            ({"clothing": "ab"}, "clothing"),
+            ({"clothing": "x" * 201}, "clothing"),
+            ({"clothing": ["red"]}, "clothing"),
+        ]
+        for changes, field in bad:
+            response = self.accept(request_id, **changes)
+            self.assertEqual((response.status_code, response.json["error"], response.json["field"]),
+                             (400, "INVALID_VOLUNTEER_DETAILS", field), changes)
+        # Helemaal geen gegevens.
+        none = self.post(f"/api/help-requests/{request_id}/accept", {})
+        self.assertEqual((none.status_code, none.json["error"]), (400, "INVALID_VOLUNTEER_DETAILS"))
+        # Niets van dit alles heeft de aanvraag geaccepteerd.
+        status = self.requester_get(request_id, secret).json["request"]
+        self.assertEqual((status["status"], status["volunteer"]), ("pending", None))
+
+    def test_volunteer_details_are_cleaned_up(self):
+        request_id, secret = self.ask_help()
+        self.login("helper")
+        response = self.accept(
+            request_id,
+            name="  Sam \n\t de   Vries\u202e ",
+            clothing="Blue\ncoat\x00 with   scarf",
+            gender="not_shared",
+        )
+        self.assertEqual(response.status_code, 200, response.json)
+        seen = self.requester_get(request_id, secret).json["request"]["volunteer"]
+        self.assertEqual(seen["name"], "Sam de Vries")
+        self.assertEqual(seen["clothing"], "Blue coat with scarf")
+        self.assertEqual(seen["gender"], "not_shared")
+
+    def test_volunteer_details_are_removed_when_the_request_is_cancelled(self):
+        request_id, secret = self.ask_help()
+        self.login("helper")
+        self.accept(request_id)
+        cancelled = self.client.post(f"/api/help-requests/{request_id}/cancel",
+                                     headers={**HEADERS, "X-Linked-Secret": secret})
+        self.assertEqual(cancelled.json["request"]["status"], "cancelled")
+        self.assertIsNone(cancelled.json["request"]["volunteer"])
+        db = connect(self.db_path)
+        row = db.execute(
+            "SELECT volunteer_name, volunteer_gender, volunteer_age, volunteer_clothing"
+            " FROM help_requests WHERE id = ?", (request_id,)).fetchone()
+        db.close()
+        self.assertEqual(tuple(row), (None, None, None, None))
+
+    def test_first_volunteer_keeps_their_details(self):
+        request_id, secret = self.ask_help()
+        laptop = self.login("helper", self.app.test_client())
+        tablet = self.login("admin2", self.app.test_client())
+        self.accept(request_id, client=laptop)
+        late = self.accept(request_id, client=tablet, name="Late", clothing="Green hat")
+        self.assertEqual(late.status_code, 409)
+        # Zelfde vrijwilliger nogmaals: idempotent, gegevens ongewijzigd.
+        self.accept(request_id, client=laptop, clothing="Something else")
+        seen = self.requester_get(request_id, secret).json["request"]["volunteer"]
+        self.assertEqual((seen["name"], seen["clothing"]), ("Sam", "Red jacket, black cap"))
 
     def test_help_request_secret_protects_status_and_cancel(self):
         request_id, secret = self.ask_help()
@@ -406,13 +517,13 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(cancel.json["request"]["status"], "cancelled")
         self.login("helper")
         self.assertEqual(self.client.get("/api/help-requests").json["requests"], [])
-        refused = self.post(f"/api/help-requests/{request_id}/accept")
+        refused = self.accept(request_id)
         self.assertEqual((refused.status_code, refused.json["error"]), (409, "REQUEST_CANCELLED"))
 
     def test_help_requests_need_volunteer_or_admin(self):
         request_id, _ = self.ask_help()
         self.assertEqual(self.client.get("/api/help-requests").status_code, 401)
-        self.assertEqual(self.post(f"/api/help-requests/{request_id}/accept").status_code, 401)
+        self.assertEqual(self.accept(request_id).status_code, 401)
         self.assertEqual(self.post("/api/help-requests", {"tagUid": UID}).status_code, 401)
         self.assertEqual(self.client.delete("/api/help-requests", headers=HEADERS).status_code, 401)
         self.login("helper")
