@@ -81,6 +81,20 @@
       listHelpRequests: () => request("/api/help-requests"),
       acceptHelpRequest: (requestId) => post(`/api/help-requests/${id(requestId)}/accept`),
       clearHelpRequests: () => request("/api/help-requests", { method: "DELETE" }),
+
+      // Live locatie van dit apparaat.
+      updateHelpRequestLocation: (requestId, secret, { latitude, longitude, accuracy = null }) =>
+        request(`/api/help-requests/${id(requestId)}/location`, {
+          method: "POST",
+          body: { latitude, longitude, accuracy },
+          headers: secretHeader(secret),
+        }),
+      updateMyLocation: ({ latitude, longitude, accuracy = null }) =>
+        request("/api/volunteers/me/location", {
+          method: "PUT",
+          body: { latitude, longitude, accuracy },
+        }),
+      clearMyLocation: () => request("/api/volunteers/me/location", { method: "DELETE" }),
     });
   }
 

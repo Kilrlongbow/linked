@@ -11,8 +11,16 @@
     <!-- Een polsbandjeslink bevat een token: nooit als referrer doorgeven. -->
     <meta name="referrer" content="no-referrer" />
     <title>Linked | Ask for help</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
     <link rel="stylesheet" href="theme.css" />
     <link rel="stylesheet" href="styles.css" />
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      defer
+    ></script>
     <script src="i18n/en.js" defer></script>
     <script src="i18n/nl.js" defer></script>
     <script src="i18n/i18n.js" defer></script>
@@ -20,6 +28,9 @@
     <script src="wristband-api.js" defer></script>
     <script src="wristband-tap.js" defer></script>
     <script src="confetti.js" defer></script>
+    <script src="geo.js" defer></script>
+    <script src="device-location.js" defer></script>
+    <script src="live-map.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -111,6 +122,22 @@
             <p id="status-description">Tap the button when you need someone.</p>
           </div>
         </div>
+
+        <p
+          id="location-status"
+          class="location-status"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></p>
+        <div
+          id="live-map"
+          class="live-map"
+          role="img"
+          aria-label="Live map of you and your volunteer"
+          data-i18n-aria-label="location.live.mapLabel"
+          hidden
+        ></div>
 
         <figure
           id="request-map"

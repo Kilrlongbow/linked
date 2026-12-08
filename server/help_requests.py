@@ -11,12 +11,13 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import wristbands
+from . import locations, wristbands
 from .db import transaction
 from .wristbands import WristbandError, hash_token
 
-# Alle locaties zijn hypothetisch: een willekeurig punt op 0,3–3 km van
-# Fontys Rachelsmolen in Eindhoven (zelfde regel als vroeger in de browser).
+# Zonder live locatie van de telefoon is de plek hypothetisch: een
+# willekeurig punt op 0,3–3 km van Fontys Rachelsmolen in Eindhoven.
+# Deelt de aanvrager zijn positie, dan vervangt die het gesimuleerde punt.
 CENTER = (51.4516, 5.4816)
 MIN_DISTANCE = 300
 MAX_DISTANCE = 3000
@@ -68,14 +69,29 @@ def get_required(db, request_id):
     return row
 
 
-def for_requester(row):
-    return {
+def for_requester(row, db=None):
+    result = {
         "id": row["id"],
         "status": row["status"],
         "createdAt": row["created_at"],
         "acceptedAt": row["accepted_at"],
         "cancelledAt": row["cancelled_at"],
+        "locationSource": row["location_source"],
     }
+    # Alleen de vrijwilliger die accepteerde, nooit de anderen.
+    if db is not None and row["status"] == "accepted":
+        result["volunteer"] = locations.fresh_volunteer(db, row["accepted_by"])
+    return result
+
+
+def location_of(row):
+    return locations.serialise(
+        row["latitude"],
+        row["longitude"],
+        row["location_accuracy"],
+        row["location_updated_at"],
+        source=row["location_source"],
+    )
 
 
 def for_volunteer(row, user_id):
@@ -87,7 +103,7 @@ def for_volunteer(row, user_id):
         "wristbandLabel": wristbands.label(number) if number is not None else None,
         "eventName": row["event_name"],
         "tagUid": row["tag_uid"],
-        "location": {"latitude": row["latitude"], "longitude": row["longitude"]},
+        "location": location_of(row),
         "createdAt": row["created_at"],
         "acceptedAt": row["accepted_at"],
         "acceptedBy": row["accepted_by_name"],
@@ -154,7 +170,25 @@ def create(db, token=None, tag_uid=None):
 def status(db, request_id, secret):
     row = get_required(db, request_id)
     check_secret(row, secret)
-    return for_requester(row)
+    return for_requester(row, db)
+
+
+def update_location(db, request_id, secret, latitude, longitude, accuracy):
+    """Live positie van de telefoon van de aanvrager."""
+    with transaction(db):
+        row = get_required(db, request_id)
+        check_secret(row, secret)
+        if row["status"] == "cancelled":
+            raise WristbandError("REQUEST_CANCELLED", 409)
+        timestamp = now()
+        db.execute(
+            "UPDATE help_requests SET latitude = ?, longitude = ?, location_accuracy = ?,"
+            " location_source = 'device', location_updated_at = ?, updated_at = ?"
+            " WHERE id = ?",
+            (latitude, longitude, accuracy, timestamp, timestamp, request_id),
+        )
+        row = get(db, request_id)
+    return for_requester(row, db)
 
 
 def cancel(db, request_id, secret):
@@ -206,6 +240,7 @@ def list_open(db, user_id):
 
 
 def clear(db):
-    """Beheerder: alle aanvragen weg (bijvoorbeeld na een demo)."""
+    """Beheerder: alle aanvragen en gedeelde posities weg (bijvoorbeeld na een demo)."""
     with transaction(db):
+        db.execute("DELETE FROM volunteer_locations")
         return db.execute("DELETE FROM help_requests").rowcount

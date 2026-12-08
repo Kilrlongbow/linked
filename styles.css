@@ -162,6 +162,32 @@
   border-left-color: var(--on-night-muted);
 }
 
+/* ---- Live locatie ---- */
+
+.location-status {
+  margin: 12px 0 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--help);
+  font-size: 0.95rem;
+}
+
+.location-status[data-state="denied"],
+.location-status[data-state="unavailable"] {
+  border-left-color: var(--on-night-muted);
+}
+
+.live-map {
+  height: 220px;
+  margin: 16px 0 0;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--night-2);
+}
+
+.live-map[hidden] {
+  display: none;
+}
+
 /* ---- Kaartje (illustratie) ---- */
 
 .request-map {

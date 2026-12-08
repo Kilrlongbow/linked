@@ -7,6 +7,8 @@ const statusBanner = document.querySelector("#request-status");
 const statusTitle = document.querySelector("#status-title");
 const statusDescription = document.querySelector("#status-description");
 const requestMap = document.querySelector("#request-map");
+const locationStatus = document.querySelector("#location-status");
+const liveMapElement = document.querySelector("#live-map");
 const soundToggle = document.querySelector("#sound-toggle");
 const soundToggleLabel = document.querySelector("#sound-toggle-label");
 const requestStore = globalThis.LinkedRequestStore;
@@ -23,6 +25,14 @@ let pollTimer = null;
 let busy = false;
 // Verhoogd bij elke nieuwe aanvraag of annulering: oude antwoorden negeren.
 let generation = 0;
+// Live positie van de vrijwilliger die accepteerde (van de server).
+let volunteer = null;
+
+// Deelt de positie van deze telefoon zolang de aanvraag loopt.
+const tracker = globalThis.LinkedDeviceLocation?.createTracker({
+  onPosition: sendLocation,
+  onState: () => render(),
+});
 
 const statusMessages = {
   idle: {
@@ -131,10 +141,15 @@ function stopPolling() {
   pollTimer = null;
 }
 
-// Alleen een wachtende aanvraag hoeft gevolgd te worden.
+function isTrackable() {
+  return activeRequest?.status === "pending" || activeRequest?.status === "accepted";
+}
+
+// Een wachtende aanvraag volgen we voor de acceptatie, een geaccepteerde
+// voor de live positie van de vrijwilliger.
 function schedulePoll() {
   stopPolling();
-  if (activeRequest?.status === "pending") {
+  if (isTrackable()) {
     pollTimer = setTimeout(pollStatus, statusPollInterval);
   }
 }
@@ -143,6 +158,7 @@ function applyServerRequest(serverRequest) {
   const wasAccepted = activeRequest?.status === "accepted";
   activeRequest = requestStore.saveRequest(serverRequest, activeRequest.secret);
   requestStatus = getStatusFromRequest(activeRequest);
+  volunteer = serverRequest.volunteer ?? null;
   if (!wasAccepted && requestStatus === "accepted") {
     playSound("received");
     // Alleen bij de overgang naar geaccepteerd, niet na herladen.
@@ -156,6 +172,8 @@ async function pollStatus() {
     return;
   }
 
+  // Stilstaan geeft geen nieuwe GPS-positie: de laatste opnieuw sturen.
+  tracker?.tick();
   const current = generation;
   const result = await api.helpRequestStatus(activeRequest.id, activeRequest.secret);
   if (current !== generation || !activeRequest) {
@@ -169,12 +187,127 @@ async function pollStatus() {
     // Niet meer op de server (bijvoorbeeld opgeruimd na een demo).
     requestStore.clearRequest();
     activeRequest = null;
+    volunteer = null;
     requestStatus = "idle";
     render();
     return;
   }
   // Bij een netwerkfout gewoon later opnieuw proberen.
   schedulePoll();
+}
+
+async function sendLocation(position) {
+  if (!isTrackable()) {
+    return;
+  }
+  const current = generation;
+  const result = await api.updateHelpRequestLocation(
+    activeRequest.id,
+    activeRequest.secret,
+    position,
+  );
+  if (current !== generation || !activeRequest) {
+    return;
+  }
+  if (result.ok) {
+    applyServerRequest(result.request);
+    render();
+  }
+  // Mislukt: de volgende positie of tick() probeert het opnieuw.
+}
+
+function syncTracking() {
+  if (!tracker) {
+    return;
+  }
+  // Geweigerd: niet steeds opnieuw vragen. Pas na herladen weer.
+  if (tracker.state === "denied") {
+    return;
+  }
+  if (isTrackable()) {
+    tracker.start();
+  } else if (tracker.state !== "off") {
+    tracker.stop();
+  }
+}
+
+function formatDistance(meters) {
+  return meters < 1000
+    ? `${Math.round(meters / 10) * 10} m`
+    : `${(meters / 1000).toFixed(1)} km`;
+}
+
+function translate(key, fallback, params) {
+  const text = i18n?.t(key, params);
+  if (text !== undefined && text !== key) {
+    return text;
+  }
+  return fallback.replace(/\{(\w+)\}/g, (match, name) => params?.[name] ?? match);
+}
+
+function locationText() {
+  const own = tracker?.position ?? null;
+  const helper = volunteer?.location ?? null;
+  if (requestStatus === "accepted" && helper) {
+    const name = volunteer.name;
+    if (own && globalThis.LinkedGeo) {
+      const distance = formatDistance(globalThis.LinkedGeo.distanceMeters(own, helper));
+      return translate("location.live.volunteerDistance", "{name} is {distance} away from you.", {
+        name,
+        distance,
+      });
+    }
+    return translate("location.live.volunteerShown", "{name} is sharing their live location.", {
+      name,
+    });
+  }
+  const state = tracker?.state ?? "unavailable";
+  if (state === "waiting") {
+    return translate("location.live.waiting", "Finding your location…");
+  }
+  if (state === "tracking") {
+    return requestStatus === "accepted"
+      ? translate("location.live.sharingVolunteer", "Your volunteer can see your live location.")
+      : translate("location.live.sharing", "Volunteers can see your live location.");
+  }
+  if (state === "denied") {
+    return translate(
+      "location.live.denied",
+      "Location is off. Volunteers see an approximate demo spot.",
+    );
+  }
+  return translate(
+    "location.live.unavailable",
+    "Your location is not available. Volunteers see an approximate demo spot.",
+  );
+}
+
+function renderLocation() {
+  const active = isTrackable() && requestStatus !== "sending";
+  if (locationStatus) {
+    locationStatus.hidden = !active;
+    locationStatus.textContent = active ? locationText() : "";
+    locationStatus.dataset.state = tracker?.state ?? "unavailable";
+  }
+
+  const helper = requestStatus === "accepted" ? volunteer?.location ?? null : null;
+  const showMap = Boolean(liveMapElement && helper && globalThis.LinkedLiveMap);
+  if (liveMapElement) {
+    liveMapElement.hidden = !showMap;
+  }
+  // De illustratie maakt plaats voor de echte kaart.
+  requestMap.hidden = showMap;
+  if (liveMapElement && globalThis.LinkedLiveMap) {
+    globalThis.LinkedLiveMap.update(
+      liveMapElement,
+      showMap ? { you: tracker?.position ?? null, volunteer: helper } : null,
+      {
+        you: translate("location.live.you", "You"),
+        volunteer: volunteer?.name ?? "Volunteer",
+        unavailable: translate("location.mapUnavailable", "Map preview unavailable."),
+      },
+    );
+  }
 }
 
 async function startRequest() {
@@ -208,6 +341,7 @@ async function startRequest() {
 
   activeRequest = requestStore.saveRequest(result.request, result.secret);
   requestStatus = getStatusFromRequest(activeRequest);
+  volunteer = null;
   playSound("sent");
   render();
   schedulePoll();
@@ -243,6 +377,7 @@ async function cancelRequest() {
   if (result.httpStatus === 404) {
     requestStore.clearRequest();
     activeRequest = null;
+    volunteer = null;
     requestStatus = "cancelled";
   } else {
     requestStatus = "cancelFailed";
@@ -281,6 +416,8 @@ function render() {
   soundToggleLabel.textContent = soundEnabled
     ? (i18n?.t("sound.on") ?? "Sound on")
     : (i18n?.t("sound.off") ?? "Sound off");
+  syncTracking();
+  renderLocation();
 }
 
 // Een ander tabblad op dit apparaat heeft de aanvraag gewijzigd.
@@ -293,6 +430,7 @@ globalThis.addEventListener("storage", (event) => {
   generation += 1;
   activeRequest = requestStore.getRequest();
   requestStatus = getStatusFromRequest(activeRequest);
+  volunteer = null;
   render();
   schedulePoll();
 });

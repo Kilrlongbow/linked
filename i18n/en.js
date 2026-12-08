@@ -85,4 +85,13 @@ globalThis.LinkedTranslations.en = {
   "status.failed.description": "Check your connection and try again. Emergency? Call 112.",
   "status.cancelFailed.title": "Could not cancel yet",
   "status.cancelFailed.description": "Your request is still open. Check your connection and try again.",
+  "location.live.waiting": "Finding your location…",
+  "location.live.sharing": "Volunteers can see your live location.",
+  "location.live.sharingVolunteer": "Your volunteer can see your live location.",
+  "location.live.denied": "Location is off. Volunteers see an approximate demo spot.",
+  "location.live.unavailable": "Your location is not available. Volunteers see an approximate demo spot.",
+  "location.live.volunteerDistance": "{name} is {distance} away from you.",
+  "location.live.volunteerShown": "{name} is sharing their live location.",
+  "location.live.you": "You",
+  "location.live.mapLabel": "Live map of you and your volunteer",
 };

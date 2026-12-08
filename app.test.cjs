@@ -4,12 +4,15 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
-const { createFakeServer } = require("./test-fake-server.cjs");
+const { createFakeServer, createFakeGeolocation } = require("./test-fake-server.cjs");
 
 const read = (name) => fs.readFileSync(path.join(__dirname, name), "utf8");
 const source = read("app.js");
 const storeSource = read("request-store.js");
 const apiSource = read("wristband-api.js");
+const geoSource = read("geo.js");
+const trackerSource = read("device-location.js");
+const liveMapSource = read("live-map.js");
 const html = read("index.html");
 
 function createStorage() {
@@ -23,7 +26,12 @@ function createStorage() {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function setup({ server = createFakeServer(), storage = createStorage(), token = null } = {}) {
+function setup({
+  server = createFakeServer(),
+  storage = createStorage(),
+  token = null,
+  geolocation = undefined,
+} = {}) {
   const selectors = [
     "#request-button",
     "#request-button-label",
@@ -34,6 +42,8 @@ function setup({ server = createFakeServer(), storage = createStorage(), token =
     "#request-map",
     "#sound-toggle",
     "#sound-toggle-label",
+    "#location-status",
+    "#live-map",
   ];
   const elements = new Map();
   const timers = new Map();
@@ -73,6 +83,7 @@ function setup({ server = createFakeServer(), storage = createStorage(), token =
         String(args[0]).startsWith("Could not reach") || console.error(...args),
     },
     LinkedWristbandTap: { token },
+    navigator: geolocation ? { geolocation } : {},
     LinkedConfetti: { fire: (origin) => confetti.push(origin) },
     addEventListener(name, callback) {
       globalListeners[name] = callback;
@@ -95,6 +106,9 @@ function setup({ server = createFakeServer(), storage = createStorage(), token =
   });
   vm.runInContext(storeSource, context);
   vm.runInContext(apiSource, context);
+  vm.runInContext(geoSource, context);
+  vm.runInContext(trackerSource, context);
+  vm.runInContext(liveMapSource, context);
   vm.runInContext(source, context);
 
   return {
@@ -164,7 +178,7 @@ const posts = (server) =>
   assert.equal(app.elements.get("#request-status").dataset.status, "accepted");
   assert.equal(app.confetti.length, 1, "Confetti bij acceptatie");
   assert.equal(app.confetti[0], app.elements.get("#status-title"), "Vanuit de statusmelding");
-  assert.equal(app.timers.size, 0, "Na acceptatie niet meer vragen");
+  assert.equal(app.timers.size, 1, "Na acceptatie blijven volgen voor de live positie");
   assert.equal(app.store.getRequest().status, "accepted");
 
   // 3. Annuleren na acceptatie.
@@ -253,8 +267,71 @@ const posts = (server) =>
   assert.equal(recovered.title(), "No active request");
   assert.equal(errors.length, 1);
 
+  // 11. Live locatie: de telefoon deelt zijn positie zolang de aanvraag loopt.
+  const gps = createFakeGeolocation();
+  const live = setup({ geolocation: gps });
+  const locationText = () => live.elements.get("#location-status").textContent;
+  assert.equal(live.elements.get("#location-status").hidden, true, "Zonder aanvraag niets");
+  assert.equal(gps.watches.size, 0, "Pas na de aanvraag om locatie vragen");
+  await live.click("#request-button");
+  await settle();
+  assert.equal(gps.watches.size, 1);
+  assert.equal(live.elements.get("#location-status").hidden, false);
+  assert.equal(locationText(), "Finding your location…");
+  gps.move(51.4426, 5.4816, 8);
+  await settle();
+  const locationCall = live.server.state.calls.at(-1);
+  assert.equal(locationCall.path, "/api/help-requests/req-1/location");
+  assert.equal(locationCall.headers["X-Linked-Secret"], "secret-req-1", "Geheim in header");
+  assert.equal(locationCall.body.latitude, 51.4426);
+  assert.equal(live.server.state.requests[0].location.source, "device");
+  assert.equal(locationText(), "Volunteers can see your live location.");
+
+  // Een vrijwilliger accepteert en deelt zijn positie: afstand en kaart.
+  live.server.state.requests[0].status = "accepted";
+  live.server.state.requests[0].acceptedBy = "helper";
+  live.server.state.volunteerLocations.helper = {
+    latitude: 51.4516, longitude: 5.4816, accuracy: 5, source: "device",
+  };
+  await live.runPoll();
+  assert.equal(live.title(), "A volunteer is on the way");
+  assert.equal(locationText(), "helper is 1.0 km away from you.");
+  assert.equal(live.elements.get("#live-map").hidden, false, "Kaart met de vrijwilliger");
+  assert.equal(live.elements.get("#request-map").hidden, true, "Illustratie maakt plaats");
+  assert.equal(live.timers.size, 1, "Blijft volgen");
+  live.server.state.volunteerLocations.helper.latitude = 51.4436;
+  await live.runPoll();
+  assert.equal(locationText(), "helper is 110 m away from you.");
+
+  // Annuleren: delen stopt meteen.
+  await live.click("#cancel-button");
+  assert.equal(gps.watches.size, 0, "Geen locatie meer na annuleren");
+  assert.equal(live.elements.get("#location-status").hidden, true);
+  assert.equal(live.elements.get("#live-map").hidden, true);
+  assert.equal(live.elements.get("#request-map").hidden, false);
+
+  // 12. Locatie geweigerd: aanvraag werkt gewoon, met uitleg.
+  const deniedGps = createFakeGeolocation();
+  const denied = setup({ geolocation: deniedGps });
+  await denied.click("#request-button");
+  deniedGps.deny();
+  await settle();
+  assert.equal(denied.title(), "Request sent");
+  assert.equal(denied.elements.get("#location-status").textContent,
+    "Location is off. Volunteers see an approximate demo spot.");
+  assert.equal(deniedGps.watches.size, 0, "Niet opnieuw vragen na weigeren");
+  assert.ok(!denied.server.state.calls.some((call) => call.path.endsWith("/location")));
+
+  // 13. Browser zonder GPS.
+  const noGps = setup();
+  await noGps.click("#request-button");
+  assert.equal(noGps.elements.get("#location-status").textContent,
+    "Your location is not available. Volunteers see an approximate demo spot.");
+
   console.log(
-    "Passed: request goes to the server, double clicks, status polling with the " +
+    "Passed: live location shared while active, volunteer distance and map, stops on " +
+      "cancel, denied and missing GPS fall back to the demo spot, " +
+      "request goes to the server, double clicks, status polling with the " +
       "secret in a header, accepted elsewhere with confetti once, cancel, wristband token, offline and " +
       "retry, cancel offline, reload, removed on server, other tab, broken storage.",
   );

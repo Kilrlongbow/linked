@@ -86,4 +86,13 @@ globalThis.LinkedTranslations.nl = {
   "status.failed.description": "Controleer je verbinding en probeer het opnieuw. Noodgeval? Bel 112.",
   "status.cancelFailed.title": "Annuleren is nog niet gelukt",
   "status.cancelFailed.description": "Je verzoek staat nog open. Controleer je verbinding en probeer het opnieuw.",
+  "location.live.waiting": "Je locatie wordt gezocht…",
+  "location.live.sharing": "Vrijwilligers zien je live locatie.",
+  "location.live.sharingVolunteer": "Je vrijwilliger ziet je live locatie.",
+  "location.live.denied": "Locatie staat uit. Vrijwilligers zien een benaderde demoplek.",
+  "location.live.unavailable": "Je locatie is niet beschikbaar. Vrijwilligers zien een benaderde demoplek.",
+  "location.live.volunteerDistance": "{name} is {distance} bij je vandaan.",
+  "location.live.volunteerShown": "{name} deelt een live locatie.",
+  "location.live.you": "Jij",
+  "location.live.mapLabel": "Live kaart van jou en je vrijwilliger",
 };

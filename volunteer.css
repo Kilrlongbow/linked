@@ -311,6 +311,21 @@
   background: #7fb800;
 }
 
+.legend-team {
+  background: #2f9ec4;
+}
+
+.location-chip {
+  margin: 6px 0 0;
+  color: var(--on-night-muted);
+  font-size: 14px;
+}
+
+.location-chip[data-state="tracking"] {
+  color: inherit;
+  font-weight: 600;
+}
+
 .tap-request-list {
   margin: 12px 0 0;
   padding: 0;

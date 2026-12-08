@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, abort, current_app, g, jsonify, request, send_from_directory, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import help_requests, wristbands
+from . import help_requests, locations, wristbands
 from .db import IntegrityError, close_db, get_db, is_postgres, migrate
 from .passwords import verify_password
 
@@ -32,6 +32,8 @@ LOGIN_MAX_FAILURES = 5
 HELP_WINDOW = 10 * 60
 HELP_MAX_PER_WINDOW = 10
 VOLUNTEER_ROLES = ("volunteer", "admin")
+# Een apparaat stuurt zijn positie hooguit zo vaak (seconden).
+LOCATION_MIN_INTERVAL = 2
 
 
 def database_url():
@@ -88,6 +90,7 @@ def create_app(config=None):
     app.teardown_appcontext(close_db)
     app.extensions["login_failures"] = {}
     app.extensions["help_creations"] = {}
+    app.extensions["location_updates"] = {}
     register_routes(app)
     return app
 
@@ -208,6 +211,10 @@ def register_routes(app):
 
     @app.post("/api/auth/logout")
     def logout():
+        user = current_user()
+        if user is not None:
+            # Na uitloggen is dit apparaat niet meer zichtbaar op de kaart.
+            locations.clear_volunteer(get_db(), user["id"])
         session.clear()
         return jsonify({"ok": True})
 
@@ -352,8 +359,11 @@ def register_routes(app):
     @app.get("/api/help-requests")
     @require_role(*VOLUNTEER_ROLES)
     def list_help_requests():
-        rows = help_requests.list_open(get_db(), current_user()["id"])
-        return jsonify({"ok": True, "requests": rows})
+        db = get_db()
+        user_id = current_user()["id"]
+        rows = help_requests.list_open(db, user_id)
+        volunteers = locations.fresh_volunteers(db, user_id)
+        return jsonify({"ok": True, "requests": rows, "volunteers": volunteers})
 
     @app.delete("/api/help-requests")
     @require_role("admin")
@@ -376,6 +386,52 @@ def register_routes(app):
     def accept_help_request(request_id):
         row = help_requests.accept(get_db(), request_id, current_user()["id"])
         return jsonify({"ok": True, "request": row})
+
+    # ---- Live locatie ---------------------------------------------------
+
+    def too_soon(key):
+        """Te snel na de vorige positie van hetzelfde apparaat: overslaan."""
+        updates = app.extensions["location_updates"]
+        moment = time.monotonic()
+        if moment - updates.get(key, float("-inf")) < LOCATION_MIN_INTERVAL:
+            return True
+        updates[key] = moment
+        # Oude sleutels opruimen, zodat het geheugen niet blijft groeien.
+        if len(updates) > 5000:
+            cutoff = moment - 10 * 60
+            for old in [k for k, t in updates.items() if t < cutoff]:
+                del updates[old]
+        return False
+
+    @app.post("/api/help-requests/<request_id>/location")
+    def help_request_location(request_id):
+        latitude, longitude, accuracy = locations.validate(json_body())
+        db = get_db()
+        # Eerst het geheim controleren: anders kan een vreemde de echte
+        # aanvrager met nepverzoeken laten overslaan.
+        row = help_requests.status(db, request_id, requester_secret())
+        if too_soon(("request", request_id)):
+            return jsonify({"ok": True, "request": row, "skipped": True})
+        row = help_requests.update_location(
+            db, request_id, requester_secret(), latitude, longitude, accuracy
+        )
+        return jsonify({"ok": True, "request": row})
+
+    @app.put("/api/volunteers/me/location")
+    @require_role(*VOLUNTEER_ROLES)
+    def update_my_location():
+        latitude, longitude, accuracy = locations.validate(json_body())
+        user_id = current_user()["id"]
+        if too_soon(("volunteer", user_id)):
+            return jsonify({"ok": True, "skipped": True})
+        location = locations.update_volunteer(get_db(), user_id, latitude, longitude, accuracy)
+        return jsonify({"ok": True, "location": location})
+
+    @app.delete("/api/volunteers/me/location")
+    @require_role(*VOLUNTEER_ROLES)
+    def clear_my_location():
+        locations.clear_volunteer(get_db(), current_user()["id"])
+        return jsonify({"ok": True})
 
     # ---- De webapp zelf -------------------------------------------------
 

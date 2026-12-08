@@ -9,6 +9,7 @@
     pending: "#e59a1a",
     closest: "#d93a40",
     accepted: "#7fb800",
+    team: "#2f9ec4",
   };
 
   let state = null;
@@ -32,7 +33,7 @@
         referrerPolicy: "strict-origin-when-cross-origin",
       })
       .addTo(map);
-    leaflet
+    const self = leaflet
       .circleMarker([volunteer.latitude, volunteer.longitude], {
         radius: 10,
         color: "white",
@@ -44,14 +45,16 @@
       .addTo(map);
 
     const layer = leaflet.layerGroup().addTo(map);
+    const team = leaflet.layerGroup().addTo(map);
     if (typeof global.ResizeObserver === "function") {
       new global.ResizeObserver(() => map.invalidateSize()).observe(element);
     }
-    return { map, layer };
+    return { map, layer, team, self, fitKey: null };
   }
 
   // requests: gesorteerd op afstand, met distanceMeters en label.
-  function update(element, volunteer, requests, onSelect, selectedId) {
+  // others: andere vrijwilligers met een live positie ({ name, location }).
+  function update(element, volunteer, requests, onSelect, selectedId, others = []) {
     const leaflet = global.L;
     if (!leaflet) {
       showUnavailable(element);
@@ -62,7 +65,12 @@
       state = createMap(leaflet, element, volunteer);
     }
 
+    // De eigen positie kan live veranderen.
+    state.self.setLatLng?.([volunteer.latitude, volunteer.longitude]);
+    state.self.setTooltipContent?.(volunteer.label);
+
     state.layer.clearLayers();
+    state.team.clearLayers();
     const points = [[volunteer.latitude, volunteer.longitude]];
     requests.forEach((request, index) => {
       const isClosest = index === 0 && request.status === "pending";
@@ -81,7 +89,10 @@
           fillColor: color,
           fillOpacity: 0.95,
         })
-        .bindTooltip(request.label)
+        .bindTooltip(
+          request.label +
+            (request.location.source === "device" ? " · live location" : " · approximate"),
+        )
         .addTo(state.layer);
       if (leaflet.marker && leaflet.divIcon && request.number) {
         const numbered = leaflet.marker(position, {
@@ -94,8 +105,31 @@
       points.push(position);
     });
 
+    others.forEach((other) => {
+      const position = [other.location.latitude, other.location.longitude];
+      leaflet
+        .circleMarker(position, {
+          radius: 8,
+          color: "white",
+          weight: 2,
+          fillColor: colors.team,
+          fillOpacity: 0.95,
+        })
+        .bindTooltip(`${other.name} (volunteer, live)`)
+        .addTo(state.team);
+      points.push(position);
+    });
+
     element.dataset.mapState = "ready";
     state.map.invalidateSize();
+    // Alleen opnieuw inzoomen als er punten bijkomen of wegvallen; anders
+    // springt de kaart bij elke live positie.
+    const fitKey = JSON.stringify([
+      requests.map((request) => request.id),
+      others.map((other) => other.name),
+    ]);
+    if (fitKey === state.fitKey) return;
+    state.fitKey = fitKey;
     if (points.length > 1) {
       state.map.fitBounds(points, { padding: [28, 28], maxZoom: 15 });
     } else {

@@ -23,6 +23,7 @@
     <script src="request-store.js" defer></script>
     <script src="wristband-api.js" defer></script>
     <script src="geo.js" defer></script>
+    <script src="device-location.js" defer></script>
     <script src="request-map.js" defer></script>
     <script src="volunteer.js" defer></script>
   </head>
@@ -105,6 +106,14 @@
           >
             New requests appear in your inbox.
           </p>
+          <p
+            id="location-chip"
+            class="location-chip"
+            data-state="off"
+            role="status"
+          >
+            Using demo position
+          </p>
         </div>
         <button
           id="availability-toggle"
@@ -166,6 +175,7 @@
           <li><span class="legend-dot legend-closest"></span>Closest</li>
           <li><span class="legend-dot legend-pending"></span>Waiting</li>
           <li><span class="legend-dot legend-accepted"></span>Accepted</li>
+          <li><span class="legend-dot legend-team"></span>Other volunteers</li>
         </ul>
         <ol
           id="tap-request-list"
@@ -187,7 +197,7 @@
           Clear all requests
         </button>
         <p class="demo-note">
-          Demo positions near Fontys · live for every volunteer.
+          Live positions when location is allowed · otherwise demo positions near Fontys.
         </p>
       </section>
       </div>

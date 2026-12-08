@@ -37,10 +37,9 @@ alleen in de browser. Daardoor:
 Het geheim van de aanvrager gaat in de header `X-Linked-Secret`, nooit in de
 URL. In de database staat alleen de SHA-256-hash. Aanmaken zonder account is
 beperkt tot 10 aanvragen per 10 minuten per IP-adres (per serverinstantie)
-en maximaal 100 wachtende aanvragen. **Alle locaties zijn hypothetisch:** de
-server kiest een willekeurig punt op 0,3–3 km van Fontys Rachelsmolen. De
-optie om een benaderde browserlocatie te delen is in deze flow vervangen
-door de gesimuleerde kaartlocaties.
+en maximaal 100 wachtende aanvragen. Zonder live locatie (zie hieronder)
+is de plek hypothetisch: de server kiest een willekeurig punt op 0,3–3 km
+van Fontys Rachelsmolen.
 
 Een vrijwilligersaccount maken (zie **Hosting op Vercel** voor de database):
 
@@ -59,6 +58,46 @@ server/.venv/bin/python -m server.manage create-user <naam> --role volunteer
    A en B.
 5. Zet de telefoon offline en vraag hulp: **Your request could not be sent**
    met **Try again**.
+
+## Live locatie per apparaat (branch `feature/live-device-tracking`)
+
+Elk apparaat kan zijn echte positie live delen via de Geolocation API van de
+browser (`device-location.js`). De browser vraagt eerst om toestemming; dat
+werkt alleen via HTTPS of op `localhost`.
+
+- **Aanvrager** (`index.html`): na **Ask for help** deelt de telefoon zijn
+  positie tot de aanvraag geannuleerd is. Vrijwilligers zien de stip dan
+  meebewegen (tooltip "live location"). Na acceptatie blijft de pagina elke
+  3 seconden vragen en toont **{naam} is 300 m away from you** met een kleine
+  kaart (`live-map.js`) van jou en die ene vrijwilliger.
+- **Vrijwilliger** (`volunteer.html`): deelt de positie zolang de status
+  **Available** is. Afstanden en **Closest** gaan uit van de live positie.
+  Andere vrijwilligers staan als blauwe stip op de kaart. **Unavailable** of
+  uitloggen stopt het delen en haalt de positie van de server.
+- **Geen toestemming of geen GPS:** alles werkt zoals eerst. De aanvraag
+  houdt het gesimuleerde punt, de vrijwilliger de demopositie bij Fontys,
+  en de pagina zegt dat erbij. Na weigeren vraagt de pagina niet opnieuw.
+
+Zuinig met verzoeken: een nieuwe positie gaat pas mee na 10 m verplaatsing
+of na 15 seconden, en de server slaat updates van hetzelfde apparaat binnen
+2 seconden over. Een positie die 2 minuten niet is bijgewerkt telt niet
+meer. De aanvrager ziet alleen de vrijwilliger die accepteerde, nooit de
+anderen. **Clear all requests** wist ook alle gedeelde posities.
+
+| Onderdeel | Bestand(en) |
+|---|---|
+| Live positie van de browser | `device-location.js` |
+| Kaart voor de aanvrager | `live-map.js`, `index.html`, `app.js` |
+| Kaart en lijst voor vrijwilligers | `request-map.js`, `volunteer.js` |
+| API en opslag | `server/locations.py`, `server/help_requests.py`, `server/app.py` |
+| Migratie | `server/migrations/003_live_locations.sql` (+ `postgres/`) |
+
+API: `POST /api/help-requests/<id>/location` (geheim in `X-Linked-Secret`),
+`PUT`/`DELETE /api/volunteers/me/location` (vrijwilliger of beheerder).
+`GET /api/help-requests` geeft naast `requests` ook `volunteers` terug.
+
+Testen zonder te lopen: open in Chrome DevTools **Sensors** en kies of typ
+een locatie per tabblad.
 
 ## Kaart en geluid (branch `feature/map-and-sound`)
 
@@ -479,6 +518,7 @@ Met Node.js geïnstalleerd:
 ```powershell
 node app.test.cjs
 node confetti.test.cjs
+node device-location.test.cjs
 node volunteer.test.cjs
 node wristbands.test.cjs
 node wristband-tap.test.cjs

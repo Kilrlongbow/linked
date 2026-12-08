@@ -9,7 +9,15 @@ const users = {
 const PASSWORD = "correct horse battery";
 
 function createFakeServer() {
-  const state = { requests: [], online: true, calls: [], nextId: 1, nextPoint: 0 };
+  const state = {
+    requests: [],
+    online: true,
+    calls: [],
+    nextId: 1,
+    nextPoint: 0,
+    // Live posities van vrijwilligers, per gebruikersnaam.
+    volunteerLocations: {},
+  };
   // Vaste punten op 0,3–3 km van de vrijwilliger (in volgorde uitgedeeld).
   const points = [
     { latitude: 51.4606, longitude: 5.4816 }, // ~1,0 km
@@ -27,12 +35,28 @@ function createFakeServer() {
   }
 
   function forRequester(request) {
-    return {
+    const result = {
       id: request.id,
       status: request.status,
       createdAt: request.createdAt,
       acceptedAt: request.acceptedAt,
+      locationSource: request.location.source ?? "simulated",
     };
+    // Alleen de vrijwilliger die accepteerde.
+    if (request.status === "accepted") {
+      const location = state.volunteerLocations[request.acceptedBy];
+      result.volunteer = location ? { name: request.acceptedBy, location } : null;
+    }
+    return result;
+  }
+
+  function validLocation(body) {
+    return (
+      typeof body.latitude === "number" &&
+      typeof body.longitude === "number" &&
+      Math.abs(body.latitude) <= 90 &&
+      Math.abs(body.longitude) <= 180
+    );
   }
 
   function device() {
@@ -66,6 +90,7 @@ function createFakeServer() {
         return reply(200, { ok: true, user: found });
       }
       if (path === "/api/auth/logout") {
+        if (session.user) delete state.volunteerLocations[session.user.username];
         session.user = null;
         return reply(200, { ok: true });
       }
@@ -81,7 +106,7 @@ function createFakeServer() {
           wristbandLabel: body.token === "active-token" ? "WB-0001" : null,
           eventName: body.token === "active-token" ? "Glow" : null,
           tagUid: body.tagUid ?? null,
-          location: points[state.nextPoint++ % points.length],
+          location: { ...points[state.nextPoint++ % points.length], source: "simulated" },
           createdAt: new Date(Date.UTC(2026, 10, 26, 20, state.nextId)).toISOString(),
           acceptedAt: null,
           acceptedBy: null,
@@ -92,16 +117,38 @@ function createFakeServer() {
       if (path === "/api/help-requests" && method === "GET") {
         if (!isVolunteer()) return needVolunteer();
         const open = state.requests.filter((r) => r.status !== "cancelled");
-        return reply(200, { ok: true, requests: open.map((r) => forVolunteer(r, session)) });
+        const volunteers = Object.entries(state.volunteerLocations).map(([name, location]) => ({
+          name,
+          isMe: name === session.user.username,
+          location,
+        }));
+        return reply(200, {
+          ok: true,
+          requests: open.map((r) => forVolunteer(r, session)),
+          volunteers,
+        });
       }
       if (path === "/api/help-requests" && method === "DELETE") {
         if (session.user?.role !== "admin") return needVolunteer();
         const removed = state.requests.length;
         state.requests = [];
+        state.volunteerLocations = {};
         return reply(200, { ok: true, removed });
       }
 
-      const match = path.match(/^\/api\/help-requests\/([^/]+)(\/accept|\/cancel)?$/);
+      if (path === "/api/volunteers/me/location") {
+        if (!isVolunteer()) return needVolunteer();
+        if (method === "DELETE") {
+          delete state.volunteerLocations[session.user.username];
+          return reply(200, { ok: true });
+        }
+        if (!validLocation(body)) return reply(400, { ok: false, error: "INVALID_LOCATION" });
+        const location = { ...body, source: "device" };
+        state.volunteerLocations[session.user.username] = location;
+        return reply(200, { ok: true, location });
+      }
+
+      const match = path.match(/^\/api\/help-requests\/([^/]+)(\/accept|\/cancel|\/location)?$/);
       if (match) {
         const request = state.requests.find((r) => r.id === decodeURIComponent(match[1]));
         if (match[2] === "/accept") {
@@ -122,6 +169,13 @@ function createFakeServer() {
           return reply(404, { ok: false, error: "NOT_FOUND" });
         }
         if (match[2] === "/cancel") request.status = "cancelled";
+        if (match[2] === "/location") {
+          if (!validLocation(body)) return reply(400, { ok: false, error: "INVALID_LOCATION" });
+          if (request.status === "cancelled") {
+            return reply(409, { ok: false, error: "REQUEST_CANCELLED" });
+          }
+          request.location = { ...body, source: "device" };
+        }
         return reply(200, { ok: true, request: forRequester(request) });
       }
       return reply(404, { ok: false, error: "NOT_FOUND" });
@@ -132,4 +186,29 @@ function createFakeServer() {
   return { state, device, PASSWORD };
 }
 
-module.exports = { createFakeServer };
+// Nep-GPS: de test bepaalt wanneer er een positie of een fout komt.
+function createFakeGeolocation() {
+  const watches = new Map();
+  let nextId = 1;
+  return {
+    watches,
+    watchPosition(success, error) {
+      const id = nextId++;
+      watches.set(id, { success, error });
+      return id;
+    },
+    clearWatch(id) {
+      watches.delete(id);
+    },
+    move(latitude, longitude, accuracy = 10) {
+      for (const watch of [...watches.values()]) {
+        watch.success({ coords: { latitude, longitude, accuracy } });
+      }
+    },
+    deny() {
+      for (const watch of [...watches.values()]) watch.error({ code: 1 });
+    },
+  };
+}
+
+module.exports = { createFakeServer, createFakeGeolocation };

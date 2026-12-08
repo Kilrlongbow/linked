@@ -466,6 +466,134 @@ class ServerTest(unittest.TestCase):
                          (429, "TOO_MANY_ATTEMPTS"))
         self.assertEqual(client.post("/api/help-requests", json={}).status_code, 403)
 
+    # -- live locatie ----------------------------------------------------
+
+    def send_location(self, request_id, secret, body, client=None):
+        return (client or self.app.test_client()).post(
+            f"/api/help-requests/{request_id}/location",
+            json=body,
+            headers={**HEADERS, "X-Linked-Secret": secret},
+        )
+
+    def no_throttle(self):
+        self.app.extensions["location_updates"].clear()
+
+    def test_requester_shares_live_location(self):
+        request_id, secret = self.ask_help()
+        self.login("helper")
+        listed = self.client.get("/api/help-requests").json["requests"][0]
+        self.assertEqual(listed["location"]["source"], "simulated")
+
+        here = {"latitude": 51.44, "longitude": 5.47, "accuracy": 12}
+        response = self.send_location(request_id, secret, here)
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["request"]["locationSource"], "device")
+
+        listed = self.client.get("/api/help-requests").json["requests"][0]
+        self.assertEqual(
+            (listed["location"]["latitude"], listed["location"]["longitude"],
+             listed["location"]["accuracy"], listed["location"]["source"]),
+            (51.44, 5.47, 12, "device"),
+        )
+        self.assertIsNotNone(listed["location"]["updatedAt"])
+
+        # Te snel achter elkaar: overgeslagen, de oude positie blijft staan.
+        skipped = self.send_location(request_id, secret, {"latitude": 1, "longitude": 1})
+        self.assertTrue(skipped.json["skipped"])
+        listed = self.client.get("/api/help-requests").json["requests"][0]
+        self.assertEqual(listed["location"]["latitude"], 51.44)
+
+    def test_requester_location_needs_secret_and_valid_input(self):
+        request_id, secret = self.ask_help()
+        here = {"latitude": 51.44, "longitude": 5.47}
+        for wrong in ("", "x" * 32, secret + "x"):
+            self.assertEqual(self.send_location(request_id, wrong, here).status_code, 404)
+        # Nepverzoeken zonder geheim houden de echte aanvrager niet tegen.
+        self.assertEqual(self.send_location(request_id, secret, here).status_code, 200)
+        for bad in (
+            {}, {"latitude": 91, "longitude": 0}, {"latitude": 0, "longitude": 181},
+            {"latitude": "51", "longitude": 5}, {"latitude": True, "longitude": 5},
+            {"latitude": 51, "longitude": 5, "accuracy": -1},
+            {"latitude": 51, "longitude": 5, "accuracy": 20000},
+        ):
+            self.no_throttle()
+            response = self.send_location(request_id, secret, bad)
+            self.assertEqual((response.status_code, response.json["error"]),
+                             (400, "INVALID_LOCATION"), bad)
+
+        self.client.post(f"/api/help-requests/{request_id}/cancel",
+                         headers={**HEADERS, "X-Linked-Secret": secret})
+        self.no_throttle()
+        response = self.send_location(request_id, secret, here)
+        self.assertEqual((response.status_code, response.json["error"]),
+                         (409, "REQUEST_CANCELLED"))
+
+    def test_volunteer_live_location(self):
+        self.assertEqual(self.client.put("/api/volunteers/me/location", json={},
+                                         headers=HEADERS).status_code, 401)
+        laptop = self.login("helper", self.app.test_client())
+        tablet = self.login("admin2", self.app.test_client())
+        put = laptop.put("/api/volunteers/me/location",
+                         json={"latitude": 51.45, "longitude": 5.48, "accuracy": 8},
+                         headers=HEADERS)
+        self.assertEqual(put.status_code, 200, put.json)
+
+        seen = tablet.get("/api/help-requests").json["volunteers"]
+        self.assertEqual([(v["name"], v["isMe"]) for v in seen], [("helper", False)])
+        self.assertEqual(seen[0]["location"]["latitude"], 51.45)
+        own = laptop.get("/api/help-requests").json["volunteers"]
+        self.assertTrue(own[0]["isMe"])
+
+        # Oude posities tellen niet meer.
+        db = connect(self.db_path)
+        db.execute("UPDATE volunteer_locations SET updated_at = '2020-01-01T00:00:00+00:00'")
+        db.close()
+        self.assertEqual(tablet.get("/api/help-requests").json["volunteers"], [])
+
+        self.no_throttle()
+        laptop.put("/api/volunteers/me/location",
+                   json={"latitude": 51.45, "longitude": 5.48}, headers=HEADERS)
+        cleared = laptop.delete("/api/volunteers/me/location", headers=HEADERS)
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(tablet.get("/api/help-requests").json["volunteers"], [])
+
+        # Uitloggen haalt de positie ook weg.
+        self.no_throttle()
+        laptop.put("/api/volunteers/me/location",
+                   json={"latitude": 51.45, "longitude": 5.48}, headers=HEADERS)
+        self.post("/api/auth/logout", client=laptop)
+        self.assertEqual(tablet.get("/api/help-requests").json["volunteers"], [])
+
+    def test_requester_sees_only_accepting_volunteer(self):
+        phone = self.app.test_client()
+        request_id, secret = self.ask_help(phone)
+        laptop = self.login("helper", self.app.test_client())
+        tablet = self.login("admin2", self.app.test_client())
+        for device, latitude in ((laptop, 51.45), (tablet, 51.46)):
+            device.put("/api/volunteers/me/location",
+                       json={"latitude": latitude, "longitude": 5.48}, headers=HEADERS)
+
+        pending = self.requester_get(request_id, secret, phone).json["request"]
+        self.assertNotIn("volunteer", pending)
+
+        self.post(f"/api/help-requests/{request_id}/accept", client=laptop)
+        accepted = self.requester_get(request_id, secret, phone).json["request"]
+        self.assertEqual(accepted["volunteer"]["name"], "helper")
+        self.assertEqual(accepted["volunteer"]["location"]["latitude"], 51.45)
+        self.assertNotIn("admin2", str(accepted))
+
+        # Geen recente positie: wel geaccepteerd, maar zonder plek.
+        laptop.delete("/api/volunteers/me/location", headers=HEADERS)
+        accepted = self.requester_get(request_id, secret, phone).json["request"]
+        self.assertIsNone(accepted["volunteer"])
+
+    def test_clearing_requests_removes_locations(self):
+        self.login()
+        self.client.put("/api/volunteers/me/location",
+                        json={"latitude": 51.45, "longitude": 5.48}, headers=HEADERS)
+        self.client.delete("/api/help-requests", headers=HEADERS)
+        self.assertEqual(self.client.get("/api/help-requests").json["volunteers"], [])
+
     # -- database en statische bestanden ---------------------------------
 
     def test_database_constraints(self):

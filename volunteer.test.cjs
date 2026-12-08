@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const path = require("node:path");
-const { createFakeServer } = require("./test-fake-server.cjs");
+const { createFakeServer, createFakeGeolocation } = require("./test-fake-server.cjs");
 
 const read = (name) => fs.readFileSync(path.join(__dirname, name), "utf8");
 const source = read("volunteer.js");
@@ -13,6 +13,7 @@ const storeSource = read("request-store.js");
 const apiSource = read("wristband-api.js");
 const geoSource = read("geo.js");
 const mapSource = read("request-map.js");
+const trackerSource = read("device-location.js");
 const html = read("volunteer.html");
 
 const settle = async () => {
@@ -76,6 +77,12 @@ function createLeaflet() {
     layerGroup: () => chain({ clearLayers: () => (markers.length = 1) }),
     circleMarker(position, options) {
       const marker = chain({ position, options });
+      marker.setLatLng = (next) => {
+        marker.position = next;
+      };
+      marker.setTooltipContent = (text) => {
+        marker.tooltip = text;
+      };
       markers.push(marker);
       return marker;
     },
@@ -88,11 +95,14 @@ const ids = [
   "volunteer-area", "availability-card", "availability-toggle", "availability-value",
   "availability-hint", "nearby-status", "requests-map", "tap-request-list",
   "clear-tap-requests", "tap-alert", "tap-alert-text", "dismiss-tap-alert",
-  "reader-status",
+  "reader-status", "location-chip",
 ];
 
 // Eén browser op één apparaat.
-async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge = null } = {}) {
+async function openPage(
+  server,
+  { hostname = "linked-mu-jet.vercel.app", bridge = null, geolocation = undefined } = {},
+) {
   const elements = new Map();
   for (const id of ids) {
     assert.ok(html.includes(`id="${id}"`), `volunteer.html mist #${id}`);
@@ -126,6 +136,7 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
   const context = vm.createContext({
     localStorage: createStorage(),
     location: { hostname },
+    navigator: geolocation ? { geolocation } : {},
     fetch,
     L: leaflet,
     document,
@@ -142,6 +153,7 @@ async function openPage(server, { hostname = "linked-mu-jet.vercel.app", bridge 
   vm.runInContext(storeSource, context);
   vm.runInContext(apiSource, context);
   vm.runInContext(geoSource, context);
+  vm.runInContext(trackerSource, context);
   vm.runInContext(mapSource, context);
   vm.runInContext(source, context);
   await context.LinkedVolunteer.ready;
@@ -344,8 +356,81 @@ async function askHelp(server, body = {}) {
   await lapsed.poll();
   assert.equal(lapsed.get("signin-card").hidden, false);
 
+  // 13. Live locatie: elk apparaat deelt zijn positie en ziet de anderen.
+  const live = createFakeServer();
+  const gpsA = createFakeGeolocation();
+  const gpsB = createFakeGeolocation();
+  const deviceA = await openPage(live, { geolocation: gpsA });
+  const deviceB = await openPage(live, { geolocation: gpsB });
+  assert.equal(gpsA.watches.size, 0, "Niet ingelogd: geen locatie");
+  await deviceA.signIn("helper");
+  await deviceB.signIn("helper2");
+  assert.equal(gpsA.watches.size, 1);
+  assert.equal(deviceA.get("location-chip").textContent, "Finding your location…");
+  gpsA.move(51.4606, 5.4816); // precies op de eerste aanvraag
+  gpsB.move(51.4516, 5.4816);
+  await settle();
+  assert.equal(deviceA.get("location-chip").dataset.state, "tracking");
+  assert.ok(deviceA.get("location-chip").textContent.startsWith("Live location on"));
+  assert.deepEqual(Object.keys(live.state.volunteerLocations).sort(), ["helper", "helper2"]);
+
+  await askHelp(live);
+  await deviceA.poll();
+  await deviceB.poll();
+  assert.equal(deviceA.get("nearby-status").textContent, "1 waiting. Closest: 0 m away.",
+    "Afstand vanaf de live positie");
+  assert.equal(deviceB.get("nearby-status").textContent, "1 waiting. Closest: 1.0 km away.");
+  const teammate = deviceB.leaflet.markers.find((m) => m.tooltip === "helper (volunteer, live)");
+  assert.ok(teammate, "Collega op de kaart");
+  assert.deepEqual([...teammate.position], [51.4606, 5.4816]);
+  assert.equal(deviceB.leaflet.markers[0].tooltip, "You (helper2, live)");
+  assert.ok(!deviceB.leaflet.markers.some((m) => m.tooltip === "helper2 (volunteer, live)"),
+    "Zichzelf niet dubbel");
+
+  // De aanvrager deelt ook live: de vrijwilliger ziet dat.
+  await live.device().fetch("/api/help-requests/req-1/location", {
+    method: "POST",
+    headers: { "X-Linked-Request": "1", "X-Linked-Secret": "secret-req-1" },
+    body: JSON.stringify({ latitude: 51.4526, longitude: 5.4816 }),
+  });
+  const listBefore = deviceB.items()[0];
+  await deviceB.poll();
+  assert.equal(deviceB.items()[0], listBefore, "Bewegen bouwt de lijst niet opnieuw op");
+  assert.ok(deviceB.items()[0].children[0].children[1].textContent
+    .startsWith("110 m away · live location"));
+  const requestMarker = deviceB.leaflet.markers.find((m) => m.tooltip?.startsWith("Request 1"));
+  assert.equal(requestMarker.tooltip, "Request 1 · live location");
+
+  // Onbeschikbaar: stoppen met delen en van de kaart van anderen af.
+  await deviceA.click("availability-toggle");
+  await settle();
+  assert.equal(gpsA.watches.size, 0);
+  assert.deepEqual(Object.keys(live.state.volunteerLocations), ["helper2"]);
+  await deviceB.poll();
+  assert.ok(!deviceB.leaflet.markers.some((m) => m.tooltip === "helper (volunteer, live)"));
+  await deviceA.click("availability-toggle");
+  assert.equal(gpsA.watches.size, 1, "Weer beschikbaar: weer delen");
+
+  // Uitloggen: delen stopt, positie weg op de server.
+  await deviceB.click("sign-out");
+  assert.equal(gpsB.watches.size, 0);
+  assert.ok(!("helper2" in live.state.volunteerLocations));
+
+  // Geweigerd: demopositie, duidelijk gemeld.
+  const blockedGps = createFakeGeolocation();
+  const blocked = await openPage(live, { geolocation: blockedGps });
+  await blocked.signIn("admin");
+  blockedGps.deny();
+  await settle();
+  assert.equal(blocked.get("location-chip").textContent,
+    "Location blocked · using demo position (Fontys)");
+  assert.equal(blockedGps.watches.size, 0, "Niet blijven vragen");
+  assert.equal(blocked.leaflet.markers[0].tooltip, "Your demo position (Fontys Rachelsmolen)");
+
   console.log(
-    "Passed: sign-in gate, two volunteers on different devices see the same " +
+    "Passed: live location per device (shared, seen by other volunteers, used for " +
+      "distance, requester live, stops when unavailable or signed out, denied falls " +
+      "back to the demo position), sign-in gate, two volunteers on different devices see the same " +
       "requests, alert for new requests, accept shows on every device, stale accept " +
       "refused, availability, cancel by requester, offline, sign out, admin clear, " +
       "reader taps only on localhost and shared with every device, role revoked.",

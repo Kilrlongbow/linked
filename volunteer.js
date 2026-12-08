@@ -17,6 +17,7 @@ const el = {
   availabilityToggle: $("availability-toggle"),
   availabilityValue: $("availability-value"),
   availabilityHint: $("availability-hint"),
+  locationChip: $("location-chip"),
   nearbyStatus: $("nearby-status"),
   requestsMap: $("requests-map"),
   requestList: $("tap-request-list"),
@@ -29,6 +30,13 @@ const el = {
 const requestStore = globalThis.LinkedRequestStore;
 const geo = globalThis.LinkedGeo;
 const requestMap = globalThis.LinkedRequestMap;
+const locationMessages = {
+  off: "Using demo position",
+  waiting: "Finding your location…",
+  tracking: "Live location on · other volunteers and the person you help can see it",
+  denied: "Location blocked · using demo position (Fontys)",
+  unavailable: "Location unavailable · using demo position (Fontys)",
+};
 const api = globalThis.LinkedWristbandApi.createApi();
 
 const volunteerRoles = new Set(["volunteer", "admin"]);
@@ -72,6 +80,48 @@ let tapTimer = null;
 // Wat er nu in de lijst staat. Alleen opnieuw opbouwen als dat verandert,
 // anders verliest een toetsenbordgebruiker elke paar seconden de focus.
 let renderedList = null;
+// Live positie van collega-vrijwilligers (van de server).
+let volunteers = [];
+// Wat er nu op de kaart staat; los van de lijst, want posities veranderen vaak.
+let renderedMap = null;
+// Detailregel per aanvraag: de afstand wordt bijgewerkt zonder de lijst
+// opnieuw op te bouwen.
+const detailsById = new Map();
+
+// Deelt de positie van dit apparaat zolang de vrijwilliger beschikbaar is.
+const tracker = globalThis.LinkedDeviceLocation?.createTracker({
+  onPosition: sendLocation,
+  onState: () => render(),
+});
+
+// Eigen positie: live als dat kan, anders de vaste demolocatie.
+function myLocation() {
+  const live = tracker?.position;
+  if (live) {
+    return { ...live, label: `You (${user?.username ?? "volunteer"}, live)` };
+  }
+  return geo.volunteerLocation;
+}
+
+async function sendLocation(position) {
+  if (!user || !isAvailable()) return;
+  await api.updateMyLocation(position);
+}
+
+function syncTracking() {
+  if (!tracker) return;
+  const signedIn = user !== null && volunteerRoles.has(user.role);
+  // Geweigerd: niet steeds opnieuw vragen. Pas na herladen weer.
+  if (tracker.state === "denied") return;
+  if (signedIn && isAvailable()) {
+    tracker.start();
+  } else if (tracker.state !== "off") {
+    const wasSharing = tracker.position !== null;
+    tracker.stop();
+    // Niet meer beschikbaar: ook niet meer op de kaart van anderen.
+    if (wasSharing && signedIn) api.clearMyLocation();
+  }
+}
 
 function describe(code) {
   return errorMessages[code] ?? "Something went wrong. Try again.";
@@ -130,9 +180,7 @@ function createRequestItem(request, isClosest) {
   state.textContent = stateText(request, isClosest);
   title.append(state);
   const details = document.createElement("p");
-  details.textContent =
-    `${formatDistance(request.distanceMeters)} · ` +
-    `${describeSource(request)} · ${formatTime(request.createdAt)}`;
+  detailsById.set(request.id, details);
   text.append(title, details);
   item.append(text);
 
@@ -152,10 +200,11 @@ function createRequestItem(request, isClosest) {
 function renderRequests() {
   const available = isAvailable();
   // Nummers volgen de volgorde van binnenkomst (de server geeft oudste eerst).
+  const me = myLocation();
   const labelled = requests.map((request, index) => ({
     ...request,
     label: `Request ${index + 1}`,
-    distanceMeters: geo.distanceMeters(geo.volunteerLocation, request.location),
+    distanceMeters: geo.distanceMeters(me, request.location),
   }));
   // Onbeschikbaar: wachtende aanvragen blijven bestaan, maar zijn verborgen.
   const visible = labelled
@@ -180,9 +229,19 @@ function renderRequests() {
   const listChanged = signature !== renderedList;
   if (listChanged) {
     renderedList = signature;
+    detailsById.clear();
     el.requestList.replaceChildren(
       ...ordered.map((request) => createRequestItem(request, request.id === closestId)),
     );
+  }
+  for (const request of ordered) {
+    const details = detailsById.get(request.id);
+    const live = request.location?.source === "device" ? " · live location" : "";
+    if (details) {
+      details.textContent =
+        `${formatDistance(request.distanceMeters)}${live} · ` +
+        `${describeSource(request)} · ${formatTime(request.createdAt)}`;
+    }
   }
   el.clearRequests.hidden = user?.role !== "admin" || requests.length === 0;
 
@@ -207,7 +266,22 @@ function renderRequests() {
     el.alert.hidden = true;
   }
 
-  if (listChanged) requestMap.update(el.requestsMap, geo.volunteerLocation, ordered);
+  // Andere vrijwilligers; zichzelf staat al als "You" op de kaart.
+  const others = volunteers.filter((volunteer) => !volunteer.isMe);
+  const mapSignature = JSON.stringify([
+    signature,
+    [me.latitude, me.longitude],
+    ordered.map((request) => [request.location.latitude, request.location.longitude]),
+    others.map((volunteer) => [
+      volunteer.name,
+      volunteer.location.latitude,
+      volunteer.location.longitude,
+    ]),
+  ]);
+  if (mapSignature !== renderedMap) {
+    renderedMap = mapSignature;
+    requestMap.update(el.requestsMap, me, ordered, undefined, undefined, others);
+  }
 }
 
 function render() {
@@ -218,6 +292,7 @@ function render() {
   el.signedInAs.hidden = user === null;
   el.signedInAs.textContent = user ? `Signed in as ${user.username}` : "";
   el.readerStatus.hidden = !bridgeEnabled;
+  syncTracking();
   if (!signedIn) return;
 
   const available = isAvailable();
@@ -227,6 +302,9 @@ function render() {
   el.availabilityHint.textContent = available
     ? "New requests appear below."
     : "New requests are paused and not shown.";
+  const locationState = tracker?.state ?? "unavailable";
+  el.locationChip.dataset.state = locationState;
+  el.locationChip.textContent = locationMessages[locationState] ?? locationMessages.off;
   renderRequests();
 }
 
@@ -239,7 +317,7 @@ function announceNewRequests(previouslyLoaded) {
   if (!previouslyLoaded || fresh.length === 0 || !isAvailable()) return;
 
   const newest = fresh[fresh.length - 1];
-  const distance = geo.distanceMeters(geo.volunteerLocation, newest.location);
+  const distance = geo.distanceMeters(myLocation(), newest.location);
   alertedRequestId = newest.id;
   const who =
     newest.source === "app"
@@ -253,6 +331,8 @@ function announceNewRequests(previouslyLoaded) {
 async function refresh() {
   if (refreshing || !user) return;
   refreshing = true;
+  // Stilstaan geeft geen nieuwe GPS-positie: de laatste opnieuw sturen.
+  if (isAvailable()) tracker?.tick();
   const result = await api.listHelpRequests();
   refreshing = false;
 
@@ -260,6 +340,7 @@ async function refresh() {
     offline = false;
     const previouslyLoaded = loaded;
     requests = result.requests;
+    volunteers = Array.isArray(result.volunteers) ? result.volunteers : [];
     loaded = true;
     announceNewRequests(previouslyLoaded);
   } else if (result.httpStatus === 401 || result.httpStatus === 403) {
@@ -386,11 +467,15 @@ async function signIn(event) {
 
 async function signOut() {
   stop();
+  // De server wist de positie bij uitloggen; render() hieronder stopt het
+  // delen zodra user leeg is.
   await api.logout();
   user = null;
   requests = [];
+  volunteers = [];
   loaded = false;
   renderedList = null;
+  renderedMap = null;
   seenIds.clear();
   el.alert.hidden = true;
   render();
