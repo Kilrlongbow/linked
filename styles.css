@@ -188,6 +188,115 @@
   display: none;
 }
 
+/* ---- Wie komt er: de vrijwilliger die heeft geaccepteerd ---- */
+
+.volunteer-card {
+  margin-top: 16px;
+  border-left: 4px solid var(--lime);
+  border-radius: var(--radius);
+  padding: 16px 18px 18px;
+  background: var(--night-3);
+  color: var(--on-night);
+  animation: volunteer-in 300ms ease-out;
+}
+
+.volunteer-card[hidden],
+.volunteer-fact[hidden] {
+  display: none;
+}
+
+.help-card .volunteer-eyebrow {
+  margin: 0;
+  color: var(--lime);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.volunteer-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.volunteer-initial {
+  display: grid;
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--lime);
+  color: #1d1838;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.help-card .volunteer-name {
+  margin: 0;
+  min-width: 0;
+  color: var(--on-night);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 7vw, 30px);
+  font-weight: 800;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.volunteer-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 16px 0 0;
+}
+
+.volunteer-fact dt {
+  color: var(--on-night-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.volunteer-fact dd {
+  margin: 2px 0 0;
+  color: var(--on-night);
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* Kleding is waaraan je iemand echt herkent: groter en over de volle breedte. */
+.volunteer-fact-wide {
+  grid-column: 1 / -1;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--night);
+}
+
+.volunteer-fact-wide dd {
+  font-size: 20px;
+  line-height: 1.35;
+}
+
+.help-card .volunteer-safety {
+  margin: 14px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding-top: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+@keyframes volunteer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* ---- Kaartje (illustratie) ---- */
 
 .request-map {
@@ -385,6 +494,7 @@
 @media (prefers-reduced-motion: reduce) {
   .btn-help,
   .request-map *,
+  .volunteer-card,
   .status-dot {
     animation: none !important;
     transition: none !important;

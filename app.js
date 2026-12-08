@@ -11,6 +11,13 @@ const locationStatus = document.querySelector("#location-status");
 const liveMapElement = document.querySelector("#live-map");
 const soundToggle = document.querySelector("#sound-toggle");
 const soundToggleLabel = document.querySelector("#sound-toggle-label");
+const volunteerCard = document.querySelector("#volunteer-card");
+const volunteerInitial = document.querySelector("#volunteer-initial");
+const volunteerName = document.querySelector("#volunteer-name");
+const volunteerGenderRow = document.querySelector("#volunteer-gender-row");
+const volunteerGender = document.querySelector("#volunteer-gender");
+const volunteerAge = document.querySelector("#volunteer-age");
+const volunteerClothing = document.querySelector("#volunteer-clothing");
 const requestStore = globalThis.LinkedRequestStore;
 const i18n = globalThis.LinkedI18n;
 const languageSelect = i18n && document.querySelector("#language-select");
@@ -20,13 +27,15 @@ const api = globalThis.LinkedWristbandApi.createApi();
 const statusPollInterval = 3000;
 
 let activeRequest = requestStore.getRequest();
+// Wie er komt: { name, gender, age, clothing }. Staat alleen in het geheugen,
+// nooit in localStorage: het zijn gegevens van een ander. Na herladen komen
+// ze opnieuw van de server (pollStatus).
+let volunteer = null;
 let requestStatus = getStatusFromRequest(activeRequest);
 let pollTimer = null;
 let busy = false;
 // Verhoogd bij elke nieuwe aanvraag of annulering: oude antwoorden negeren.
 let generation = 0;
-// Live positie van de vrijwilliger die accepteerde (van de server).
-let volunteer = null;
 
 // Deelt de positie van deze telefoon zolang de aanvraag loopt.
 const tracker = globalThis.LinkedDeviceLocation?.createTracker({
@@ -64,6 +73,9 @@ const statusMessages = {
     description: "Your request is still open. Check your connection and try again.",
   },
 };
+
+// Terugval als de vertalingen niet laden; normaal komen deze uit i18n/.
+const genderLabels = { woman: "Woman", man: "Man", non_binary: "Non-binary" };
 
 const sounds = {
   press: [[660, 0]],
@@ -158,7 +170,7 @@ function applyServerRequest(serverRequest) {
   const wasAccepted = activeRequest?.status === "accepted";
   activeRequest = requestStore.saveRequest(serverRequest, activeRequest.secret);
   requestStatus = getStatusFromRequest(activeRequest);
-  volunteer = serverRequest.volunteer ?? null;
+  volunteer = requestStatus === "accepted" ? (serverRequest.volunteer ?? null) : null;
   if (!wasAccepted && requestStatus === "accepted") {
     playSound("received");
     // Alleen bij de overgang naar geaccepteerd, niet na herladen.
@@ -321,6 +333,7 @@ async function startRequest() {
   generation += 1;
   const current = generation;
   stopPolling();
+  volunteer = null;
   requestStatus = "sending";
   render();
   cancelButton.focus();
@@ -386,6 +399,31 @@ async function cancelRequest() {
   render();
 }
 
+// "Wie komt er": naam, geslacht, leeftijd en kleding van de vrijwilliger.
+// Alles gaat via textContent, nooit als HTML.
+function renderVolunteer() {
+  const visible =
+    volunteer?.age != null &&
+    activeRequest?.status === "accepted" &&
+    (requestStatus === "accepted" || requestStatus === "cancelFailed");
+  volunteerCard.hidden = !visible;
+  if (!visible) {
+    return;
+  }
+
+  volunteerName.textContent = volunteer.name;
+  volunteerInitial.textContent = (Array.from(volunteer.name)[0] ?? "").toUpperCase();
+  // Wie zijn geslacht niet wil delen, krijgt geen regel: dat zou alleen verwarren.
+  const showGender = volunteer.gender !== "not_shared" && Boolean(volunteer.gender);
+  volunteerGenderRow.hidden = !showGender;
+  volunteerGender.textContent = showGender
+    ? (i18n?.t("volunteer.gender." + volunteer.gender) ?? genderLabels[volunteer.gender] ?? "")
+    : "";
+  volunteerAge.textContent =
+    i18n?.t("volunteer.ageValue", { age: volunteer.age }) ?? `${volunteer.age} years old`;
+  volunteerClothing.textContent = volunteer.clothing;
+}
+
 function render() {
   const active = isRequestActive();
   const message = statusMessages[requestStatus];
@@ -403,6 +441,8 @@ function render() {
         ? (i18n?.t("request.retry") ?? "Try again")
         : (i18n?.t("request.again") ?? "Ask for help again")
       : (i18n?.t("request.button") ?? "Ask for help");
+
+  renderVolunteer();
 
   requestMap.dataset.status =
     requestStatus === "accepted" || requestStatus === "cancelFailed"
@@ -433,6 +473,11 @@ globalThis.addEventListener("storage", (event) => {
   volunteer = null;
   render();
   schedulePoll();
+  // Elders geaccepteerd: de gegevens van de vrijwilliger staan niet in
+  // localStorage, dus dit tabblad haalt ze zelf op.
+  if (activeRequest?.status === "accepted") {
+    pollStatus();
+  }
 });
 
 requestButton.addEventListener("click", startRequest);

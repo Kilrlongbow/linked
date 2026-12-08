@@ -79,7 +79,9 @@
           headers: secretHeader(secret),
         }),
       listHelpRequests: () => request("/api/help-requests"),
-      acceptHelpRequest: (requestId) => post(`/api/help-requests/${id(requestId)}/accept`),
+      // details: { name, gender, age, clothing }, zie server/help_requests.py.
+      acceptHelpRequest: (requestId, details) =>
+        post(`/api/help-requests/${id(requestId)}/accept`, details),
       clearHelpRequests: () => request("/api/help-requests", { method: "DELETE" }),
 
       // Live locatie van dit apparaat.

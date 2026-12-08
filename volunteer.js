@@ -26,6 +26,16 @@ const el = {
   alertText: $("tap-alert-text"),
   dismissAlert: $("dismiss-tap-alert"),
   readerStatus: $("reader-status"),
+  acceptCard: $("accept-card"),
+  acceptSummary: $("accept-summary"),
+  acceptForm: $("accept-form"),
+  acceptName: $("accept-name"),
+  acceptGender: $("accept-gender"),
+  acceptAge: $("accept-age"),
+  acceptClothing: $("accept-clothing"),
+  acceptError: $("accept-error"),
+  acceptSubmit: $("accept-submit"),
+  acceptCancel: $("accept-cancel"),
 };
 const requestStore = globalThis.LinkedRequestStore;
 const geo = globalThis.LinkedGeo;
@@ -63,6 +73,24 @@ const errorMessages = {
   TOO_MANY_ATTEMPTS: "Too many attempts. Wait a few minutes and try again.",
   FORBIDDEN: "This account cannot see help requests. Sign in as a volunteer.",
   SERVER_OFFLINE: "Could not reach Linked. Check your internet connection.",
+};
+
+// Wat de aanvrager over de vrijwilliger te zien krijgt, en de regels
+// daarvoor. Zelfde grenzen als server/help_requests.py (de server beslist).
+const detailRules = { nameMax: 40, ageMin: 18, ageMax: 99, clothingMin: 3, clothingMax: 200 };
+const detailMessages = {
+  name: "Enter your first name (up to 40 characters).",
+  gender: "Choose an option for gender, or Prefer not to say.",
+  age: "Enter your age as a whole number from 18 to 99.",
+  clothing: "Describe what you are wearing (at least 3 characters).",
+};
+// Volgorde waarin velden in het formulier staan: de eerste fout krijgt focus.
+const detailFields = ["name", "gender", "age", "clothing"];
+const detailInputs = {
+  name: el.acceptName,
+  gender: el.acceptGender,
+  age: el.acceptAge,
+  clothing: el.acceptClothing,
 };
 
 let user = null;
@@ -122,6 +150,9 @@ function syncTracking() {
     if (wasSharing && signedIn) api.clearMyLocation();
   }
 }
+// De aanvraag waarvoor het formulier "Hoe herkent men jou?" openstaat.
+let accepting = null;
+let submittingAccept = false;
 
 function describe(code) {
   return errorMessages[code] ?? "Something went wrong. Try again.";
@@ -190,7 +221,7 @@ function createRequestItem(request, isClosest) {
     button.type = "button";
     button.textContent = "Accept";
     button.setAttribute("aria-label", `Accept ${request.label}`);
-    button.addEventListener("click", () => acceptRequest(request.id, button));
+    button.addEventListener("click", () => openAcceptForm(request));
     item.append(button);
   }
 
@@ -264,6 +295,19 @@ function renderRequests() {
 
   if (!available || !pending.some((request) => request.id === alertedRequestId)) {
     el.alert.hidden = true;
+  }
+
+  // Het formulier hoort bij een wachtende aanvraag. Is die intussen door
+  // een ander geaccepteerd of geannuleerd, of ben je onbeschikbaar, dan dicht.
+  if (accepting && !submittingAccept) {
+    const stillPending = requests.some(
+      (request) => request.id === accepting.id && request.status === "pending",
+    );
+    if (!available || (loaded && !stillPending)) {
+      const unavailable = !available;
+      closeAcceptForm();
+      if (!unavailable) showPageMessage("This request is no longer available.");
+    }
   }
 
   // Andere vrijwilligers; zichzelf staat al als "You" op de kaart.
@@ -379,19 +423,111 @@ async function start() {
   if (bridgeEnabled) pollTaps();
 }
 
-async function acceptRequest(requestId, button) {
+// Accepteren gaat in twee stappen: eerst vertelt de vrijwilliger hoe de
+// aanvrager hem of haar herkent, daarna gaat de acceptatie naar de server.
+function openAcceptForm(request) {
   if (!isAvailable()) {
     render();
     return;
   }
-  button.disabled = true;
-  const result = await api.acceptHelpRequest(requestId);
-  if (!result.ok) {
-    showPageMessage(describe(result.error));
-  } else {
-    showPageMessage(null);
+  accepting = { id: request.id };
+  const profile = requestStore.getProfile();
+  el.acceptSummary.textContent =
+    `${request.label} · ${formatDistance(request.distanceMeters)}`;
+  el.acceptName.value = profile?.name || user?.username || "";
+  el.acceptGender.value = profile?.gender ?? "";
+  el.acceptAge.value = profile?.age ?? "";
+  // Kleding is elke keer anders: nooit vooraf invullen.
+  el.acceptClothing.value = "";
+  showAcceptError(null);
+  el.acceptSubmit.disabled = false;
+  el.acceptCard.hidden = false;
+  el.acceptCard.scrollIntoView?.({ block: "start" });
+  // Focus op het eerste veld dat nog leeg is.
+  const firstEmpty = detailFields.find((field) => !detailInputs[field].value);
+  detailInputs[firstEmpty ?? "clothing"].focus();
+}
+
+function closeAcceptForm({ restoreFocus = false } = {}) {
+  accepting = null;
+  submittingAccept = false;
+  el.acceptCard.hidden = true;
+  showAcceptError(null);
+  if (restoreFocus) el.nearbyStatus.focus();
+}
+
+function showAcceptError(text, field = null) {
+  el.acceptError.textContent = text ?? "";
+  el.acceptError.hidden = !text;
+  for (const name of detailFields) {
+    detailInputs[name].setAttribute("aria-invalid", String(name === field));
   }
-  await refresh();
+  if (field) detailInputs[field].focus();
+}
+
+// Eerste fout in het formulier (veldnaam), of null als alles klopt.
+function readAcceptForm() {
+  const name = el.acceptName.value.replace(/\s+/g, " ").trim();
+  const clothing = el.acceptClothing.value.replace(/\s+/g, " ").trim();
+  const gender = el.acceptGender.value;
+  const ageText = el.acceptAge.value.trim();
+  const age = /^\d{1,3}$/.test(ageText) ? Number(ageText) : NaN;
+  const details = { name, gender, age, clothing };
+
+  let invalid = null;
+  if (name.length < 1 || name.length > detailRules.nameMax) invalid = "name";
+  else if (!gender) invalid = "gender";
+  else if (!(age >= detailRules.ageMin && age <= detailRules.ageMax)) invalid = "age";
+  else if (clothing.length < detailRules.clothingMin || clothing.length > detailRules.clothingMax) {
+    invalid = "clothing";
+  }
+  return { details, invalid };
+}
+
+async function submitAccept(event) {
+  event.preventDefault();
+  if (!accepting || submittingAccept) return;
+  if (!isAvailable()) {
+    closeAcceptForm();
+    render();
+    return;
+  }
+
+  const { details, invalid } = readAcceptForm();
+  if (invalid) {
+    showAcceptError(detailMessages[invalid], invalid);
+    return;
+  }
+
+  submittingAccept = true;
+  el.acceptSubmit.disabled = true;
+  showAcceptError(null);
+  const requestId = accepting.id;
+  const result = await api.acceptHelpRequest(requestId, details);
+  submittingAccept = false;
+  // De vrijwilliger kan intussen op Back hebben gedrukt of zijn uitgelogd.
+  if (accepting?.id !== requestId) return;
+
+  if (result.ok) {
+    requestStore.saveProfile({ name: details.name, gender: details.gender, age: details.age });
+    closeAcceptForm({ restoreFocus: true });
+    showPageMessage(null);
+    await refresh();
+    return;
+  }
+
+  el.acceptSubmit.disabled = false;
+  if (result.error === "INVALID_VOLUNTEER_DETAILS" && detailFields.includes(result.field)) {
+    showAcceptError(detailMessages[result.field], result.field);
+  } else if (["ALREADY_ACCEPTED", "REQUEST_CANCELLED", "NOT_FOUND"].includes(result.error)) {
+    // Te laat: formulier dicht, duidelijke melding bovenaan.
+    closeAcceptForm({ restoreFocus: true });
+    showPageMessage(describe(result.error));
+    await refresh();
+  } else {
+    // Bijvoorbeeld geen verbinding: alles blijft staan, opnieuw proberen kan.
+    showAcceptError(describe(result.error));
+  }
 }
 
 async function clearRequests() {
@@ -469,6 +605,9 @@ async function signOut() {
   stop();
   // De server wist de positie bij uitloggen; render() hieronder stopt het
   // delen zodra user leeg is.
+  closeAcceptForm();
+  // Gedeeld apparaat: de volgende vrijwilliger krijgt geen gegevens van deze.
+  requestStore.clearProfile();
   await api.logout();
   user = null;
   requests = [];
@@ -507,6 +646,8 @@ el.signinForm.addEventListener("submit", signIn);
 el.signOut.addEventListener("click", signOut);
 el.availabilityToggle.addEventListener("click", toggleAvailability);
 el.dismissAlert.addEventListener("click", dismissAlert);
+el.acceptForm.addEventListener("submit", submitAccept);
+el.acceptCancel.addEventListener("click", () => closeAcceptForm({ restoreFocus: true }));
 el.clearRequests.addEventListener("click", clearRequests);
 
 globalThis.LinkedVolunteer = Object.freeze({ ready: checkSession() });

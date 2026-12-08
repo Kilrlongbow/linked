@@ -95,4 +95,15 @@ globalThis.LinkedTranslations.nl = {
   "location.live.volunteerShown": "{name} deelt een live locatie.",
   "location.live.you": "Jij",
   "location.live.mapLabel": "Live kaart van jou en je vrijwilliger",
+
+  "volunteer.eyebrow": "Wie komt er",
+  "volunteer.gender": "Geslacht",
+  "volunteer.gender.woman": "Vrouw",
+  "volunteer.gender.man": "Man",
+  "volunteer.gender.non_binary": "Non-binair",
+  "volunteer.age": "Leeftijd",
+  "volunteer.ageValue": "{age} jaar",
+  "volunteer.clothing": "Draagt",
+  "volunteer.safety":
+    "Ga alleen mee met iemand die hierbij past. Klopt het niet of voel je je onveilig? Bel 112.",
 };

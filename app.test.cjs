@@ -44,6 +44,13 @@ function setup({
     "#sound-toggle-label",
     "#location-status",
     "#live-map",
+    "#volunteer-card",
+    "#volunteer-initial",
+    "#volunteer-name",
+    "#volunteer-gender-row",
+    "#volunteer-gender",
+    "#volunteer-age",
+    "#volunteer-clothing",
   ];
   const elements = new Map();
   const timers = new Map();
@@ -290,18 +297,23 @@ const posts = (server) =>
   // Een vrijwilliger accepteert en deelt zijn positie: afstand en kaart.
   live.server.state.requests[0].status = "accepted";
   live.server.state.requests[0].acceptedBy = "helper";
+  live.server.state.requests[0].volunteer = {
+    name: "Sam", gender: "woman", age: 27, clothing: "Red jacket",
+  };
   live.server.state.volunteerLocations.helper = {
     latitude: 51.4516, longitude: 5.4816, accuracy: 5, source: "device",
   };
   await live.runPoll();
   assert.equal(live.title(), "A volunteer is on the way");
-  assert.equal(locationText(), "helper is 1.0 km away from you.");
+  assert.equal(locationText(), "Sam is 1.0 km away from you.");
+  assert.equal(live.elements.get("#volunteer-card").hidden, false);
+  assert.equal(live.elements.get("#volunteer-clothing").textContent, "Red jacket");
   assert.equal(live.elements.get("#live-map").hidden, false, "Kaart met de vrijwilliger");
   assert.equal(live.elements.get("#request-map").hidden, true, "Illustratie maakt plaats");
   assert.equal(live.timers.size, 1, "Blijft volgen");
   live.server.state.volunteerLocations.helper.latitude = 51.4436;
   await live.runPoll();
-  assert.equal(locationText(), "helper is 110 m away from you.");
+  assert.equal(locationText(), "Sam is 110 m away from you.");
 
   // Annuleren: delen stopt meteen.
   await live.click("#cancel-button");
@@ -327,13 +339,104 @@ const posts = (server) =>
   await noGps.click("#request-button");
   assert.equal(noGps.elements.get("#location-status").textContent,
     "Your location is not available. Volunteers see an approximate demo spot.");
+  // 11. Wie komt er: pas na acceptatie zichtbaar, met naam, geslacht, leeftijd en kleding.
+  const who = setup();
+  const card = (id) => who.elements.get(id);
+  assert.equal(card("#volunteer-card").hidden, true, "Zonder aanvraag geen kaart");
+  await who.click("#request-button");
+  assert.equal(card("#volunteer-card").hidden, true, "Wachtend: nog geen kaart");
+  const volunteerDetails = {
+    name: "Sam", gender: "woman", age: 27, clothing: "Red jacket, black cap",
+  };
+  Object.assign(who.server.state.requests[0], {
+    status: "accepted",
+    acceptedAt: "2026-11-26T21:00:00+00:00",
+    volunteer: volunteerDetails,
+  });
+  await who.runPoll();
+  assert.equal(card("#volunteer-card").hidden, false, "Geaccepteerd: kaart zichtbaar");
+  assert.equal(card("#volunteer-name").textContent, "Sam");
+  assert.equal(card("#volunteer-initial").textContent, "S");
+  assert.equal(card("#volunteer-gender").textContent, "Woman");
+  assert.equal(card("#volunteer-gender-row").hidden, false);
+  assert.equal(card("#volunteer-age").textContent, "27 years old");
+  assert.equal(card("#volunteer-clothing").textContent, "Red jacket, black cap");
+
+  // De gegevens van de vrijwilliger worden nooit op de telefoon bewaard.
+  const stored = who.storage.getItem("linked.help-request.v2");
+  for (const private_ of ["Sam", "Red jacket", "27", "volunteer"]) {
+    assert.ok(!stored.includes(private_), `localStorage bevat ${private_}`);
+  }
+  // Na herladen komen ze opnieuw van de server.
+  const back = setup({ server: who.server, storage: who.storage });
+  assert.equal(back.elements.get("#volunteer-card").hidden, true, "Eerst nog niets bekend");
+  await settle();
+  await settle();
+  assert.equal(back.elements.get("#volunteer-card").hidden, false, "Na herladen weer zichtbaar");
+  assert.equal(back.elements.get("#volunteer-clothing").textContent, "Red jacket, black cap");
+  assert.equal(back.confetti.length, 0, "Geen confetti bij herladen");
+
+  // Een ander tabblad op dit apparaat ziet de acceptatie: gegevens ophalen.
+  const sibling = setup({ server: who.server, storage: who.storage });
+  await settle();
+  await settle();
+  sibling.elements.get("#volunteer-card").hidden = true;
+  sibling.dispatchStorage();
+  await settle();
+  await settle();
+  assert.equal(sibling.elements.get("#volunteer-card").hidden, false);
+
+  // Annuleren: de kaart verdwijnt weer.
+  await who.click("#cancel-button");
+  assert.equal(card("#volunteer-card").hidden, true, "Geannuleerd: geen kaart");
+  assert.equal(who.server.state.requests[0].volunteer, null, "Server wist de gegevens");
+
+  // 12. Geslacht niet gedeeld: geen regel. Rare tekens blijven gewone tekst.
+  const quiet = setup();
+  await quiet.click("#request-button");
+  Object.assign(quiet.server.state.requests[0], {
+    status: "accepted",
+    acceptedAt: "2026-11-26T21:00:00+00:00",
+    volunteer: {
+      name: "<img src=x onerror=alert(1)>", gender: "not_shared", age: 41,
+      clothing: "Blue coat & scarf",
+    },
+  });
+  await quiet.runPoll();
+  assert.equal(quiet.elements.get("#volunteer-gender-row").hidden, true);
+  assert.equal(quiet.elements.get("#volunteer-name").textContent, "<img src=x onerror=alert(1)>");
+  assert.equal(quiet.elements.get("#volunteer-initial").textContent, "<");
+  assert.ok(!source.includes("innerHTML"), "app.js gebruikt nooit innerHTML");
+
+  // 13. Beide talen hebben dezelfde sleutels, en alles in index.html bestaat.
+  const translations = {};
+  for (const code of ["en", "nl"]) {
+    const sandbox = { globalThis: {} };
+    sandbox.globalThis.LinkedTranslations = {};
+    vm.runInContext(read(`i18n/${code}.js`), vm.createContext(sandbox.globalThis));
+    translations[code] = sandbox.globalThis.LinkedTranslations[code];
+  }
+  assert.deepEqual(
+    Object.keys(translations.en).sort(),
+    Object.keys(translations.nl).sort(),
+    "en.js en nl.js hebben dezelfde sleutels",
+  );
+  for (const [, key] of html.matchAll(/data-i18n="([^"]+)"/g)) {
+    assert.ok(key in translations.en, `en.js mist ${key}`);
+  }
+  for (const gender of ["woman", "man", "non_binary"]) {
+    assert.ok(`volunteer.gender.${gender}` in translations.nl, gender);
+  }
+  assert.ok(translations.nl["volunteer.ageValue"].includes("{age}"));
 
   console.log(
     "Passed: live location shared while active, volunteer distance and map, stops on " +
       "cancel, denied and missing GPS fall back to the demo spot, " +
       "request goes to the server, double clicks, status polling with the " +
       "secret in a header, accepted elsewhere with confetti once, cancel, wristband token, offline and " +
-      "retry, cancel offline, reload, removed on server, other tab, broken storage.",
+      "retry, cancel offline, reload, removed on server, other tab, broken storage, who is coming " +
+      "(card after acceptance, never stored on the phone, reload, other tab, cancel, no gender shared, " +
+      "plain-text names, matching translations).",
   );
 })().catch((error) => {
   console.error(error);

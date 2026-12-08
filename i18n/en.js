@@ -94,4 +94,15 @@ globalThis.LinkedTranslations.en = {
   "location.live.volunteerShown": "{name} is sharing their live location.",
   "location.live.you": "You",
   "location.live.mapLabel": "Live map of you and your volunteer",
+
+  "volunteer.eyebrow": "Who is coming",
+  "volunteer.gender": "Gender",
+  "volunteer.gender.woman": "Woman",
+  "volunteer.gender.man": "Man",
+  "volunteer.gender.non_binary": "Non-binary",
+  "volunteer.age": "Age",
+  "volunteer.ageValue": "{age} years old",
+  "volunteer.clothing": "Wearing",
+  "volunteer.safety":
+    "Only go with someone who matches this. If it doesn’t match or you feel unsafe, call 112.",
 };

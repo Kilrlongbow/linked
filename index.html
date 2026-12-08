@@ -123,6 +123,37 @@
           </div>
         </div>
 
+        <!-- Wie komt er? Verschijnt zodra een vrijwilliger heeft geaccepteerd. -->
+        <section
+          id="volunteer-card"
+          class="volunteer-card"
+          role="status"
+          aria-labelledby="volunteer-card-title"
+          hidden
+        >
+          <p id="volunteer-card-title" class="volunteer-eyebrow" data-i18n="volunteer.eyebrow">Who is coming</p>
+          <div class="volunteer-head">
+            <span id="volunteer-initial" class="volunteer-initial" aria-hidden="true"></span>
+            <p id="volunteer-name" class="volunteer-name"></p>
+          </div>
+          <dl class="volunteer-facts">
+            <div id="volunteer-gender-row" class="volunteer-fact">
+              <dt data-i18n="volunteer.gender">Gender</dt>
+              <dd id="volunteer-gender"></dd>
+            </div>
+            <div class="volunteer-fact">
+              <dt data-i18n="volunteer.age">Age</dt>
+              <dd id="volunteer-age"></dd>
+            </div>
+            <div class="volunteer-fact volunteer-fact-wide">
+              <dt data-i18n="volunteer.clothing">Wearing</dt>
+              <dd id="volunteer-clothing"></dd>
+            </div>
+          </dl>
+          <p class="volunteer-safety" data-i18n="volunteer.safety">
+            Only go with someone who matches this. If it doesn’t match or you feel unsafe, call 112.
+          </p>
+        </section>
         <p
           id="location-status"
           class="location-status"
